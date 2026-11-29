@@ -67,6 +67,7 @@
 1. **monaco-editor 0.58 换了导出表** —— `esm/vs/...` 老路径失效，改成 `monaco-editor/editor/editor.worker.js?worker` 这类新路径
 2. **TypeScript 7 移除了 `baseUrl`** —— paths 改成相对写法
 3. **`src/preload/index.d.ts` 被 `index.ts` 遮蔽** —— 与同名 .ts 并列的 .d.ts 不会进程序，`window.api` 全丢类型；挪到 `src/shared/api.d.ts`
+4. **Monaco 全语言包在 2GB 堆上 OOM** —— 本地侥幸能过，GitHub runner 直接 `Ineffective mark-compacts near heap limit`；`scripts/build.mjs` 统一把堆抬到 4GB。**这是把"本地能过"当成"就是对的"的典型代价，CI 第一次就抓到了**
 
 ---
 
