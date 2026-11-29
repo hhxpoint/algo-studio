@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build:
-    # 棣栧彂骞冲彴鏄?Windows锛屽氨鍦?Windows 涓婇獙璇侊紝涓嶇粰鑷繁鐣欌€滄湰鍦拌兘杩?CI 涓嶈繃鈥濈殑鍙ｅ瓙
+    # 首发平台是 Windows，就在 Windows 上验证，不给自己留“本地能过 CI 不过”的口子
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -23,24 +23,25 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: 瀹夎渚濊禆
+      - name: 安装依赖
         run: npm ci
 
-      - name: 绫诲瀷妫€鏌?        run: npm run typecheck
+      - name: 类型检查
+        run: npm run typecheck
 
-      - name: 鏋勫缓
+      - name: 构建
         run: npm run build
 
-      - name: 浜х墿娓呭崟
-        run: |
-          if (Test-Path out/main/index.js) { "main OK" } else { throw "main 缂哄け" }
-          if (Test-Path out/preload/index.js) { "preload OK" } else { throw "preload 缂哄け" }
-          if (Test-Path out/renderer/index.html) { "renderer OK" } else { throw "renderer 缂哄け" }
+      - name: 产物校验
         shell: pwsh
+        run: |
+          if (-not (Test-Path out/main/index.js)) { throw "main 缺失" }
+          if (-not (Test-Path out/preload/index.js)) { throw "preload 缺失" }
+          if (-not (Test-Path out/renderer/index.html)) { throw "renderer 缺失" }
+          Write-Host "产物完整"
 
       - uses: actions/upload-artifact@v7
         with:
           name: algo-studio-unpacked
           path: out/
           retention-days: 7
-
