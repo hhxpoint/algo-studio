@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      渲染进程只允许加载打包进来的资源。
+      worker-src 需要 blob:（Vite 的 worker 产物在 dev 下走 blob）；style 需要 unsafe-inline（Monaco 动态注入样式）。
+      题面 Markdown 一律经 DOMPurify 白名单渲染，不在此处放宽。
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ws://localhost:* http://localhost:*"
+    />
+    <title>Algo Studio</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

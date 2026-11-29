@@ -1,0 +1,55 @@
+{
+  "name": "algo-studio",
+  "version": "0.0.1",
+  "description": "本地优先的算法刷题客户端：题面直连、本地编译、VSCode 级编辑体验、题解自动同步 GitHub",
+  "main": "./out/main/index.js",
+  "author": "hhxpoint",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hhxpoint/algo-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hhxpoint/algo-studio/issues"
+  },
+  "homepage": "https://github.com/hhxpoint/algo-studio#readme",
+  "keywords": [
+    "algorithm",
+    "competitive-programming",
+    "leetcode",
+    "luogu",
+    "online-judge",
+    "electron",
+    "monaco-editor"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke.mjs",
+    "verify": "npm run build && node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.0",
+    "marked": "^18.3.0",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "electron": "^41.7.1",
+    "electron-vite": "^3.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6"
+  }
+}

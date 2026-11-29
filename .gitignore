@@ -1,0 +1,30 @@
+# 依赖与构建产物
+node_modules/
+out/
+dist/
+release/
+.vite/
+*.tsbuildinfo
+
+# 本地临时目录（esbuild 临时文件、冒烟用的 user-data-dir）
+.tmp/
+
+# 日志与崩溃转储
+*.log
+npm-debug.log*
+crash*.dmp
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# 绝不入仓：凭据与本地数据库
+*.secret
+config.local.json
+
+# ���� registry / ���񸲸ǣ���Ҫ����
+.npmrc
