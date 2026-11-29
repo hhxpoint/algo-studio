@@ -18,7 +18,7 @@
 |---|---|---|
 | 运行时 | Node 20.18.0 / npm 10.8.2 | `node -v` |
 | Electron | 41.7.1 安装成功 | `node_modules/electron/dist/electron.exe` |
-| 生产构建 | 通过，约 2–3 min | `npm run build` → `out/{main,preload,renderer}` |
+| 生产构建 | 通过，**49s**（收窄语言前 158s） | `npm run build` → `out/{main,preload,renderer}`，10 个产物文件 |
 | 应用真实渲染 | **通过**（1440×900 截图） | `npm run smoke` → `out/smoke.png` |
 | 文件树 / 打开文件 | **通过**（fixture 目录 → 点开 `main.cpp`） | 截图内见树 + C++ 高亮 + 中文注释 |
 | 类型检查 | 0 error（TypeScript 7） | `npm run typecheck` |
@@ -96,12 +96,11 @@
 - [x] CI（Windows，typecheck + build + 产物校验）
 - [x] `.gitignore`（node_modules / out / .tmp / 凭据）
 
-**第二步 · 一条命令**
+**第二步 · 已完成**
 
-```bash
-gh repo edit hhxpoint/algo-studio --visibility public --accept-visibility-change-consequences
-gh repo edit hhxpoint/algo-studio --add-topic electron,monaco-editor,leetcode,competitive-programming,online-judge --description "本地优先的算法刷题客户端"
-```
+- [x] 仓库转为 **public**：<https://github.com/hhxpoint/algo-studio>
+- [x] 8 个 topics + 仓库描述
+- [x] CI 首次运行即抓到本地没抓到的 OOM（见 §1.4 第 4 条）——这就是要 CI 的理由
 
 **第三步 · 发布安装包（M6）**
 
