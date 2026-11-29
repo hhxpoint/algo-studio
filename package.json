@@ -1,7 +1,7 @@
 {
   "name": "algo-studio",
-  "version": "0.0.1",
-  "description": "本地优先的算法刷题客户端：题面直连、本地编译、VSCode 级编辑体验、题解自动同步 GitHub",
+  "version": "0.1.0",
+  "description": "鏈湴浼樺厛鐨勭畻娉曞埛棰樺鎴风锛氶闈㈢洿杩炪€佹湰鍦扮紪璇戙€乂SCode 绾х紪杈戜綋楠屻€侀瑙ｈ嚜鍔ㄥ悓姝?GitHub",
   "main": "./out/main/index.js",
   "author": "hhxpoint",
   "license": "MIT",
@@ -33,7 +33,9 @@
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
     "verify": "npm run typecheck && npm run test && npm run build && node scripts/smoke.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win",
+    "dist:dir": "npm run build && electron-builder --win --dir"
   },
   "dependencies": {
     "dompurify": "^3.5.0",
@@ -51,9 +53,43 @@
     "@types/turndown": "^5.0.6",
     "@vitejs/plugin-react": "^4.7.0",
     "electron": "^41.7.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^3.1.0",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",
     "vitest": "^4.1.12"
+  },
+  "build": {
+    "appId": "com.hhxpoint.algostudio",
+    "productName": "Algo Studio",
+    "copyright": "Copyright © 2026 hhxpoint",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Algo Studio"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    }
   }
 }

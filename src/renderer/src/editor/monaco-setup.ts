@@ -1,4 +1,5 @@
 import * as monaco from './monaco-core'
+import { registerSnippetProvider } from './snippets'
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 
 // Monaco 的 worker 全部本地打包，禁止走 CDN。
@@ -50,5 +51,7 @@ monaco.editor.defineTheme('algo-dark', {
     'scrollbarSlider.hoverBackground': '#3a415080'
   }
 })
+
+registerSnippetProvider(monaco)
 
 export default monaco

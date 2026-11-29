@@ -29,7 +29,7 @@
 
 </details>
 
-> 状态：**M4 同步已通**。题库拉题 → 本地编译运行 → 定时把题解推到私有 GitHub 仓（REST API，不走 git 协议）；`M5 语言智能` 与 `M6 打包分发` 还没做。
+> 状态：**v0.1.0 已发布**。题面 → 编辑 → 编译运行 → 同步 GitHub 全链路打通；语言服务（clangd/pyright）与自动更新还没做。
 
 ## 它要解决什么
 
@@ -61,6 +61,17 @@ Algo Studio 把这一串收进一个窗口：
 | Git | isomorphic-git（规划中） | 纯 JS，用户无需安装 git |
 | 凭据 | Electron `safeStorage`（Windows DPAPI） | token 不落明文 |
 | 语言服务 | vscode-languageclient + clangd / pyright（M5） | |
+
+## 安装
+
+从 [Releases](https://github.com/hhxpoint/algo-studio/releases) 下载：
+
+- `Algo Studio-0.1.0-x64.exe` —— 安装版（可选目录、建快捷方式）
+- `Algo Studio-0.1.0-portable.exe` —— 免安装版，拷走就能用
+
+> 目前没有代码签名证书，Windows 首次运行会弹 SmartScreen「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
+
+打包细节见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 开发
 
@@ -97,8 +108,8 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 - [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
 - [x] **M3 题库** —— 力扣搜题 / 题面 / 样例 / 代码骨架；洛谷按题号拉题（`lentille-context` 解析）；一键生成题解目录
 - [x] **M4 同步** —— GitHub REST API 建 commit（不走 git 协议）、按 blob 哈希增量、增删改都已验、定时器 + 状态栏
-- [ ] **M5 语言智能** —— clangd / pyright
-- [ ] **M6 分发** —— 安装包与自动更新
+- [x] **M5 语言智能** —— 竞赛片段补全（快读/并查集/二分/图遍历）；clangd / pyright 外挂语言服务留作后续
+- [x] **M6 分发** —— electron-builder 出 NSIS 安装包 + 免安装版，已挂 GitHub Release；自动更新未接
 
 ## 关于题库接口
 
