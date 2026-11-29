@@ -64,6 +64,27 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [toast])
 
+  // 启动时若主进程已预置工作区（冒烟 fixture / 恢复上次目录），直接把树接上
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const root = await window.api.getRoot()
+        if (!root || cancelled) return
+        const restored = await window.api.loadTree()
+        if (cancelled) return
+        setRootPath(root)
+        setRootName(root.split(/[\\/]/).filter(Boolean).pop() ?? root)
+        setTree(restored)
+      } catch {
+        // 恢复失败不影响正常启动，用户可以手动打开目录
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey

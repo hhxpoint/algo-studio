@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
-import { registerWorkspaceIpc } from './ipc/workspace'
+import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
 
 const isDev = !app.isPackaged
 /** 冒烟模式：不开窗、截图到 out/smoke.png 后立即退出，用于 CI 与本地回归 */
@@ -56,6 +56,7 @@ function createWindow(): BrowserWindow {
 function runSmokeTest(win: BrowserWindow): void {
   const wc = win.webContents as unknown as NodeJS.EventEmitter & {
     capturePage: () => Promise<{ toPNG: () => Buffer }>
+    executeJavaScript: (code: string) => Promise<unknown>
   }
   let rendererError: string | null = null
 
@@ -85,6 +86,14 @@ function runSmokeTest(win: BrowserWindow): void {
   wc.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
+        // 让冒烟真正走一遍「点开文件」，而不是只截一张空壳界面
+        if (process.env['ALGO_SMOKE_OPEN_FIRST'] === '1') {
+          const clicked = await wc.executeJavaScript(
+            `(() => { const el = document.querySelector('[data-type="file"]'); if (!el) return false; el.click(); return true })()`
+          )
+          console.log(`[smoke] 点击首个文件: ${clicked ? 'ok' : '未找到文件节点'}`)
+          await new Promise((r) => setTimeout(r, 1200))
+        }
         const image = await wc.capturePage()
         const outPath = join(app.getAppPath(), 'out', 'smoke.png')
         await writeFile(outPath, image.toPNG())
@@ -115,10 +124,22 @@ if (!gotLock) {
     }
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId('com.hhxpoint.algostudio')
     Menu.setApplicationMenu(null)
     registerWorkspaceIpc()
+
+    // 启动时预置工作区：冒烟测试用它注入 fixture，M1 的「恢复上次目录」也走这条路径
+    const presetDir = process.env['ALGO_OPEN_DIR']
+    if (presetDir) {
+      try {
+        await openWorkspace(presetDir)
+        console.log(`[workspace] 预设目录已打开: ${presetDir}`)
+      } catch (err) {
+        console.error(`[workspace] 预设目录打开失败: ${String(err)}`)
+      }
+    }
+
     createWindow()
 
     app.on('activate', () => {

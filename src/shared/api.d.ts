@@ -25,6 +25,7 @@ declare global {
   interface Window {
     api: {
       openFolder: () => Promise<WorkspaceInfo | null>
+      loadTree: () => Promise<TreeNode[]>
       readFile: (target: string) => Promise<FileContent>
       writeFile: (target: string, content: string) => Promise<SaveResult>
       getRoot: () => Promise<string | null>

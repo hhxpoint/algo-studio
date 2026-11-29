@@ -1,4 +1,4 @@
-// 冒烟测试：构建产物必须能真正启动、渲染出画面、且渲染进程无 console.error。
+// 冒烟测试：构建产物必须能真正启动、渲染出画面、点开文件、且渲染进程无 console.error。
 // 用法：npm run smoke
 //
 // 两个必须的启动参数，都是「这个开发环境」的限制，不是产品行为：
@@ -7,7 +7,7 @@
 // 真实用户机器上这两个参数一个都不需要，所以它们只出现在冒烟脚本里，不进打包配置。
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -15,12 +15,40 @@ const require = createRequire(import.meta.url)
 const electronPath = require('electron') // Node 环境下返回 electron 可执行文件路径
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const shot = join(root, 'out', 'smoke.png')
-const userData = join(root, '.tmp', 'userdata')
+const tmp = join(root, '.tmp')
+const userData = join(tmp, 'userdata')
+const fixture = join(tmp, 'fixture')
+
+// 固定 fixture：顶层一个 C++ 文件（会被点击打开），另有两个目录验证树结构
+const files = {
+  'main.cpp': `#include <bits/stdc++.h>
+using namespace std;
+
+// 两数之和：哈希表，O(n)
+vector<int> twoSum(vector<int>& nums, int target) {
+    unordered_map<int, int> pos;
+    for (int i = 0; i < (int)nums.size(); ++i) {
+        auto it = pos.find(target - nums[i]);
+        if (it != pos.end()) return {it->second, i};
+        pos[nums[i]] = i;
+    }
+    return {};
+}
+`,
+  'leetcode/0001-two-sum/README.md': '# 1. 两数之和\n\n给定一个整数数组 nums 和一个整数目标值 target。\n',
+  'luogu/P1001/solution.py': 'a, b = map(int, input().split())\nprint(a + b)\n'
+}
 
 mkdirSync(userData, { recursive: true })
+rmSync(fixture, { recursive: true, force: true })
+for (const [rel, content] of Object.entries(files)) {
+  const full = join(fixture, rel)
+  mkdirSync(dirname(full), { recursive: true })
+  writeFileSync(full, content, 'utf8')
+}
 if (existsSync(shot)) rmSync(shot)
 
-const env = { ...process.env, ALGO_SMOKE: '1' }
+const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_OPEN_FIRST: '1' }
 delete env.ELECTRON_RUN_AS_NODE // 见 scripts/dev.mjs 的注释
 
 const child = spawn(

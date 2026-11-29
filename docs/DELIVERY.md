@@ -20,6 +20,7 @@
 | Electron | 41.7.1 安装成功 | `node_modules/electron/dist/electron.exe` |
 | 生产构建 | 通过，约 2–3 min | `npm run build` → `out/{main,preload,renderer}` |
 | 应用真实渲染 | **通过**（1440×900 截图） | `npm run smoke` → `out/smoke.png` |
+| 文件树 / 打开文件 | **通过**（fixture 目录 → 点开 `main.cpp`） | 截图内见树 + C++ 高亮 + 中文注释 |
 | 类型检查 | 0 error（TypeScript 7） | `npm run typecheck` |
 | GitHub 授权 | hhxpoint，含 `repo` + `workflow` scope | `gh auth status` |
 | 仓库创建 | 已建 `hhxpoint/algo-studio` | `gh repo create` |
@@ -101,7 +102,7 @@ gh repo edit hhxpoint/algo-studio --add-topic electron,monaco-editor,leetcode,co
 
 | 里程碑 | 验收命令 | 状态 |
 |---|---|---|
-| M0 骨架 | `npm run verify` 通过，截图可见文件树 + 编辑器 | ✅ 已完成 |
+| M0 骨架 | `npm run verify` 通过，截图可见文件树 + 编辑器 + 中文注释 | ✅ 已完成 |
 | M1 编辑体验 | 多标签 / 命令面板 / 搜索替换 / 会话恢复；**中文输入法候选框位置正常** | 待做 |
 | M2 编译运行 | C++ 与 Python 各跑通 10 题样例；死循环 2s 被杀 | 待做 |
 | M3 题库 | 搜「两数之和」→ 拉题面 → 生成文件 → 填入样例 | 待做 |

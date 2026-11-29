@@ -29,6 +29,8 @@ function Row({ node, depth, expanded, toggle, currentPath, onOpen }: RowProps) {
         style={{ paddingLeft: 8 + depth * 13 }}
         onClick={() => (isDir ? toggle(node.path) : onOpen(node))}
         title={node.path}
+        data-path={node.path}
+        data-type={node.type}
       >
         <span className="tree-twisty">{isDir ? (isOpen ? '▾' : '▸') : ''}</span>
         <span className={`tree-name${isDir ? ' is-dir' : ''}`}>{node.name}</span>

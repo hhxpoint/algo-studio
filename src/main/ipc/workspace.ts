@@ -80,6 +80,15 @@ async function readTree(dir: string, depth: number, counter: { n: number }): Pro
   return [...dirs, ...files]
 }
 
+let lastTree: TreeNode[] = []
+
+/** 打开一个工作区：授权根、生成文件树、缓存。对话框与「恢复上次目录」共用这一条路径。 */
+export async function openWorkspace(dir: string): Promise<{ root: string; name: string; tree: TreeNode[] }> {
+  allowedRoot = path.resolve(dir)
+  lastTree = await readTree(allowedRoot, 0, { n: 0 })
+  return { root: allowedRoot, name: path.basename(allowedRoot), tree: lastTree }
+}
+
 export function registerWorkspaceIpc(): void {
   ipcMain.handle('workspace:open', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
@@ -88,10 +97,13 @@ export function registerWorkspaceIpc(): void {
       properties: ['openDirectory']
     })
     if (result.canceled || !result.filePaths[0]) return null
+    return openWorkspace(result.filePaths[0])
+  })
 
-    allowedRoot = path.resolve(result.filePaths[0])
-    const tree = await readTree(allowedRoot, 0, { n: 0 })
-    return { root: allowedRoot, name: path.basename(allowedRoot), tree }
+  ipcMain.handle('workspace:tree', async () => {
+    if (!allowedRoot) return []
+    lastTree = await readTree(allowedRoot, 0, { n: 0 })
+    return lastTree
   })
 
   ipcMain.handle('workspace:read', async (_event, target: string) => {
