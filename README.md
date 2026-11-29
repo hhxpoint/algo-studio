@@ -1,48 +1,78 @@
 # Algo Studio
 
-本地优先的算法刷题客户端。题面直连洛谷 / 力扣，本地编译运行，VSCode 级编辑体验，题解自动同步到 GitHub。
+**本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
-> 状态：M0（骨架）开发中。
+[![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
+![status](https://img.shields.io/badge/status-M0%20%E9%AA%A8%E6%9E%B6-2f6feb)
+![license](https://img.shields.io/badge/license-MIT-green)
+
+![Algo Studio M0 界面](docs/screenshot-m0.png)
+
+> 状态：**M0 骨架已跑通**（开目录 → 文件树 → 编辑 → 保存），并通过冒烟测试。当前界面是毛坯，M1 起开始打磨手感。
+
+## 它要解决什么
+
+刷一道题，通常要开三个东西：浏览器里的题面、一个编辑器、一个终端。题面看完就关，代码散在桌面，第二天想复习找不到。
+
+Algo Studio 把这一串收进一个窗口：
+
+- 左边题库，中间题面，右边代码，编译结果和样例对比在同屏
+- 每题一个目录，题面、代码、元信息、通过状态一起落盘
+- 后台定时 commit + push 到你的 GitHub，换台电脑接着刷
+- **不依赖任何自建服务器**：只有拉题面、同步 GitHub、按需下载语言服务时才联网
 
 ## 设计原则
 
-1. **零服务器**：不依赖任何自建后端，联网只用于拉题面、GitHub 同步、按需下载语言服务器
-2. **本地优先**：断网可完整刷题，同步失败自动排队重试
-3. **结构防冲突**：多人共用一个仓库，各人独立子目录 + append-only 索引，不做合并博弈
-4. **开箱即用**：不用装 git、不用配环境变量
+1. **零服务器** —— 没有后端要维护，也没有中间人看得到你的代码
+2. **本地优先** —— 断网能完整刷题；同步失败进重试队列，联网自动补推
+3. **结构防冲突** —— 多人共用一个仓库时，各人写各自目录，索引 append-only，不做合并博弈
+4. **开箱即用** —— 不用装 git、不用配环境变量
+5. **零 native 模块（v1）** —— 换来的是一句 `npm ci` 在任何机器都能过，CI 不需要 VS 工具链
 
 ## 技术栈
 
-| 层 | 选型 |
-|---|---|
-| 壳 | Electron（与 VSCode 同源） |
-| UI | React 19 + TypeScript + Vite（electron-vite） |
-| 编辑器 | Monaco Editor（本地打包，禁用 CDN） |
-| 终端 | xterm.js + node-pty |
-| 编译执行 | child_process + 进程树强杀 + 超时/内存限制 |
-| Git | isomorphic-git（纯 JS，无需用户装 git） |
-| 凭据 | Electron safeStorage（Windows DPAPI） |
-| 语言服务 | vscode-languageclient + clangd / pyright |
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 壳 | Electron 41 | 与 VSCode 同源，Monaco / LSP / 终端都有成熟路径 |
+| UI | React 19 + TypeScript + Vite（electron-vite） | |
+| 编辑器 | Monaco Editor（本地打包，禁 CDN） | VSCode 的编辑器内核 |
+| 编译执行 | `child_process` + 进程树强杀 + 超时 / 内存上限 | 防误伤足够，不需要内核级沙箱 |
+| Git | isomorphic-git（规划中） | 纯 JS，用户无需安装 git |
+| 凭据 | Electron `safeStorage`（Windows DPAPI） | token 不落明文 |
+| 语言服务 | vscode-languageclient + clangd / pyright（M5） | |
 
 ## 开发
 
+需要 Node ≥ 20。
+
 ```bash
 npm install
-npm run dev
+npm run dev        # 开发模式（HMR）
+npm run verify     # 类型检查 + 构建 + 冒烟截图，提交前跑这个
+```
+
+`npm run verify` 会真正启动一次构建产物、截一张图到 `out/smoke.png`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
+
+国内网络可以给 Electron 二进制加个镜像（写进你自己的 `.npmrc`，不要提交）：
+
+```ini
+electron_mirror=https://npmmirror.com/mirrors/electron/
 ```
 
 ## 路线图
 
-- [x] M0 骨架：开窗、开目录、编辑、保存
-- [ ] M1 编辑体验：多标签、命令面板、搜索替换、会话恢复
-- [ ] M2 编译运行：工具链探测、终端、样例测试
-- [ ] M3 题库：力扣搜索/拉题（洛谷后置）
-- [ ] M4 同步：定时 commit/push、冲突与离线处理
-- [ ] M5 语言智能：clangd / pyright
-- [ ] M6 分发：安装包与自动更新
+- [x] **M0 骨架** —— 开窗、开目录、文件树、编辑、保存、路径越界校验、冒烟测试、CI
+- [ ] **M1 编辑体验** —— 多标签、命令面板、搜索替换、快捷键、会话恢复、中文输入法验收
+- [ ] **M2 编译运行** —— 工具链探测、编译任务、样例测试、结果 diff
+- [ ] **M3 题库** —— 力扣搜索 / 拉题 / 一键建文件；洛谷（降级兜底）
+- [ ] **M4 同步** —— 定时 commit / push、冲突与离线处理
+- [ ] **M5 语言智能** —— clangd / pyright
+- [ ] **M6 分发** —— 安装包与自动更新
 
-详细方案见 [`docs/PLAN.md`](../docs/PLAN.md)。
+## 关于题库接口
+
+题面来自各平台**公开可访问**的页面与接口，仅供个人学习使用，低频访问、不做批量抓取。接口随时可能变更或失效，产品对每一种失效都保留"手动粘贴题面"的兜底路径。相关权利归各平台所有。
 
 ## License
 
-MIT
+[MIT](LICENSE)

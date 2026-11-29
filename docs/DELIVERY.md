@@ -1,0 +1,119 @@
+# 交付可达性评估
+
+> 2026-11-29 · 对应问题：「稳健做好这个项目，并开源到我的 GitHub，确保这些都可达」
+
+## 0. 一句话结论
+
+三件事都已经**跑通并留下可复现的证据**：项目能跑、改动能验证、代码能推上 GitHub。
+
+剩下的风险不在「能不能做」，而在三处外部依赖（题库接口、Git 传输、打包分发）。这三处每一条都已经有降级路线，见 §2。
+
+---
+
+## 1. 实测矩阵
+
+### 1.1 已证实可用（有证据，不是推断）
+
+| 能力 | 结论 | 证据 |
+|---|---|---|
+| 运行时 | Node 20.18.0 / npm 10.8.2 | `node -v` |
+| Electron | 41.7.1 安装成功 | `node_modules/electron/dist/electron.exe` |
+| 生产构建 | 通过，约 2–3 min | `npm run build` → `out/{main,preload,renderer}` |
+| 应用真实渲染 | **通过**（1440×900 截图） | `npm run smoke` → `out/smoke.png` |
+| 类型检查 | 0 error（TypeScript 7） | `npm run typecheck` |
+| GitHub 授权 | hhxpoint，含 `repo` + `workflow` scope | `gh auth status` |
+| 仓库创建 | 已建 `hhxpoint/algo-studio` | `gh repo create` |
+| 推送 | **SSH 推送成功** | `git push` → `main -> main` |
+| 力扣题面接口 | **200，返回真实数据** | `two-sum → 1 / 两数之和 / Easy` |
+| 洛谷题面页 | 200 | `GET /problem/P1001` |
+| C++ 工具链 | g++ 14.1.0（MSYS2 ucrt64） | `g++ --version` |
+| Python 工具链 | 3.10.11 | `python --version` |
+| CI 工作流 | 已写好，待首次运行 | `.github/workflows/ci.yml` |
+
+### 1.2 已证实**不可用**，必须绕路
+
+| 问题 | 实测 | 绕法 |
+|---|---|---|
+| **git over HTTPS 到 github.com 被重置** | 连续 3 次 `Recv failure: Connection was reset`；换 curl 代理后 200 | **SSH 可用**（已验证）；本机另有代理 `127.0.0.1:7897` 可用 |
+| clangd / pyright 未安装 | `Get-Command` 无结果 | M5 按需下载到 `%LOCALAPPDATA%`，或系统装；属可选增强 |
+| node-pty 需原生编译 | 需 MSVC + electron-rebuild | **v1 不做真 PTY**，用 `child_process` 跑编译与样例，终端降级为后续增强 |
+
+> 第一条是**产品级**发现：如果同步层只写 HTTPS，那么在国内网络下同步会大面积失败。所以 Git 传输层必须做成可插拔（HTTPS / SSH / 代理 / 自定义 remote），这反而是差异化优势。
+
+### 1.3 开发环境的四个坑（已固化进脚本，不在产品里）
+
+| 坑 | 现象 | 处理 |
+|---|---|---|
+| `ELECTRON_RUN_AS_NODE=1` | electron 退化成纯 Node，`app` 变 undefined，主进程第一行就崩 | `scripts/dev.mjs`、`scripts/smoke.mjs` 启动前删除该变量 |
+| Chromium 沙箱起不来 | 无输出直接 `STATUS_BREAKPOINT` | 冒烟加 `--no-sandbox` |
+| 默认 userData 不可写 | `ready` 前 `ACCESS_VIOLATION` | 冒烟加 `--user-data-dir=.tmp/userdata` |
+| `D:\TEMP` 权限 | esbuild 删临时文件 `Access is denied`，构建失败 | 构建时把 `TEMP` 指到项目内 |
+
+**这四个只在受限的开发沙箱里出现，真实用户机器一个都不需要**，所以它们只存在于脚本里，不进打包配置。
+
+### 1.4 过程中修掉的三个真问题（不修就是定时炸弹）
+
+1. **monaco-editor 0.58 换了导出表** —— `esm/vs/...` 老路径失效，改成 `monaco-editor/editor/editor.worker.js?worker` 这类新路径
+2. **TypeScript 7 移除了 `baseUrl`** —— paths 改成相对写法
+3. **`src/preload/index.d.ts` 被 `index.ts` 遮蔽** —— 与同名 .ts 并列的 .d.ts 不会进程序，`window.api` 全丢类型；挪到 `src/shared/api.d.ts`
+
+---
+
+## 2. 稳健交付纪律
+
+这些是流程闸门，不靠"下次注意"：
+
+| 编号 | 纪律 | 为什么 |
+|---|---|---|
+| D1 | **v1 不引入任何 native 模块** | `npm ci` 在任何机器都能过；CI 不需要 VS 工具链；升级 Electron 不会因为 ABI 炸 |
+| D2 | 提交前跑 `npm run verify` | 类型 + 构建 + **真实启动截图**，渲染进程一个 console.error 就失败 |
+| D3 | 外部依赖必须三层：适配器 / 超时重试 / 降级路径 | 题库会改版、GitHub 会连不上、编译器可能没装，功能可以残，不能崩 |
+| D4 | 用户数据只增不毁 | 原子写（临时文件 + rename）、删除走回收站、同步失败保本地、冲突写 `.mine` |
+| D5 | 契约单点 | `src/shared/api.d.ts` 是唯一 IPC 契约，主进程按白名单暴露，路径必须校验在授权根内 |
+| D6 | 每个里程碑"可演示 + 有验收命令" | 做不完就拆小，绝不出现"攒三个月再联调" |
+
+---
+
+## 3. 开源上线三步
+
+**第一步 · 已完成**
+
+- [x] 私有仓库 `hhxpoint/algo-studio` 建好并推送
+- [x] MIT LICENSE
+- [x] README（截图、原理、路线图、免责声明）
+- [x] CI（Windows，typecheck + build + 产物校验）
+- [x] `.gitignore`（node_modules / out / .tmp / 凭据）
+
+**第二步 · 一条命令**
+
+```bash
+gh repo edit hhxpoint/algo-studio --visibility public --accept-visibility-change-consequences
+gh repo edit hhxpoint/algo-studio --add-topic electron,monaco-editor,leetcode,competitive-programming,online-judge --description "本地优先的算法刷题客户端"
+```
+
+**第三步 · 发布安装包（M6）**
+
+`electron-builder` → NSIS + portable → GitHub Release。unsigned 会触发 SmartScreen 提示，README 里写清楚即可。
+
+---
+
+## 4. 里程碑与验收
+
+| 里程碑 | 验收命令 | 状态 |
+|---|---|---|
+| M0 骨架 | `npm run verify` 通过，截图可见文件树 + 编辑器 | ✅ 已完成 |
+| M1 编辑体验 | 多标签 / 命令面板 / 搜索替换 / 会话恢复；**中文输入法候选框位置正常** | 待做 |
+| M2 编译运行 | C++ 与 Python 各跑通 10 题样例；死循环 2s 被杀 | 待做 |
+| M3 题库 | 搜「两数之和」→ 拉题面 → 生成文件 → 填入样例 | 待做 |
+| M4 同步 | 改 3 题 → 5 min 内出现在 GitHub；断网 10 min 后自动补推 | 待做 |
+| M5 语言智能 | clangd 跳转与补全（可降级） | 待做 |
+| M6 分发 | 干净 Win11 装上并跑通 M0–M4 | 待做 |
+
+---
+
+## 5. 需要拍板的四件事
+
+1. **转公开的时机**：现在转（build in public，早拿反馈）还是 M1 完成后转（第一印象更完整）？
+2. **终端**：v1 接受 `child_process`（能编译、能跑样例、没有交互式 shell）吗？真 PTY 留到后面？
+3. **Monaco 收窄**：现在打全部语言，渲染包 8.7 MB、构建 3 min。M1 收窄到 6 种语言（C/C++/Python/Java/Rust/Markdown），构建能压到 40s 左右。
+4. **题解仓库**：`algo-solutions` 现在就建私有仓，还是等 M4 再建？

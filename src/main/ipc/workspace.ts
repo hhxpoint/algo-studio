@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { promises as fs } from 'node:fs'
+import type { Dirent } from 'node:fs'
 import * as path from 'node:path'
 
 const IGNORED = new Set([
@@ -41,7 +42,7 @@ function assertInside(target: string): string {
 
 async function readTree(dir: string, depth: number, counter: { n: number }): Promise<TreeNode[]> {
   if (depth > MAX_DEPTH) return []
-  let entries: Awaited<ReturnType<typeof fs.readdir>>
+  let entries: Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
   } catch {
