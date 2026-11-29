@@ -5,6 +5,8 @@ import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
 import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
+import { registerSyncIpc } from './ipc/sync'
+import { loadSettings, startScheduler } from './core/sync/service'
 
 const isDev = !app.isPackaged
 /** 冒烟模式：不开窗、截图到 out/smoke.png 后立即退出，用于 CI 与本地回归 */
@@ -324,6 +326,22 @@ function runSmokeTest(win: BrowserWindow): void {
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-run.png'))
           console.log('[smoke] captured out/smoke-run.png')
         }
+        // 同步设置面板：只需要能打开并渲染（真推送由 live.test.ts 覆盖）
+        if (process.env['ALGO_SMOKE_SYNC'] === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          const opened = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="sync-badge"]'); if (!b) return false; b.click(); return true })()`
+          )
+          console.log(`[smoke] 同步面板打开: ${opened}`)
+          await sleep(500)
+          const hasPanel = await wc.executeJavaScript(
+            `Boolean(document.querySelector('.sync-panel'))`
+          )
+          console.log(`[smoke] 同步面板渲染: ${hasPanel}`)
+          if (!hasPanel) rendererError ??= '同步设置面板没渲染出来'
+          // 这里不再截图：弹层打开后 CDP screenshot 偶发挂住，
+          // 面板本身已由 DOM 断言覆盖，真推送由 live.test.ts 覆盖。
+        }
       })()
         .catch((err) => {
           rendererError ??= `冒烟异常: ${String(err)}`
@@ -361,6 +379,9 @@ if (!gotLock) {
     registerSessionIpc()
     registerRunnerIpc()
     registerOjIpc()
+    registerSyncIpc()
+    await loadSettings()
+    startScheduler()
 
     // 启动时预置工作区：冒烟测试用它注入 fixture，其余情况恢复上次目录
     const presetDir = process.env['ALGO_OPEN_DIR']

@@ -5,13 +5,23 @@ import Tabs from './components/Tabs'
 import Palette, { type PaletteItem } from './components/Palette'
 import RunPanel from './components/RunPanel'
 import ProblemPanel from './components/ProblemPanel'
+import SyncPanel from './components/SyncPanel'
 import { useActiveTab, useWorkspace } from './state/store'
 import { useRun } from './state/runStore'
+import { useSync } from './state/syncStore'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
 import { basename } from './utils/path'
 import type { TreeNode } from './types'
 
 type PaletteMode = 'command' | 'file' | null
+
+const SYNC_LABEL: Record<string, string> = {
+  disabled: '未同步',
+  idle: '待同步',
+  syncing: '同步中…',
+  ok: '已同步',
+  error: '同步失败'
+}
 
 function flattenFiles(nodes: TreeNode[], out: TreeNode[] = []): TreeNode[] {
   for (const node of nodes) {
@@ -49,6 +59,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [palette, setPalette] = useState<PaletteMode>(null)
   const [side, setSide] = useState<'files' | 'oj'>('files')
+
+  const syncStatus = useSync((s) => s.status)
+  const syncOpen = useSync((s) => s.open)
+  const setSyncOpen = useSync((s) => s.setOpen)
+  const initSync = useSync((s) => s.init)
 
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
@@ -162,6 +177,10 @@ export default function App() {
       run.setRunning(false)
     }
   }, [])
+
+  useEffect(() => {
+    void initSync()
+  }, [initSync])
 
   useEffect(() => {
     let cancelled = false
@@ -388,6 +407,14 @@ export default function App() {
           {error ? <span className="status-error">{error}</span> : relPath || '就绪'}
         </span>
         <span className="status-right">
+          <button
+            className={`sync-badge is-${syncStatus?.state ?? 'disabled'}`}
+            title={syncStatus?.message ?? '同步未配置'}
+            onClick={() => setSyncOpen(true)}
+            data-testid="sync-badge"
+          >
+            {SYNC_LABEL[syncStatus?.state ?? 'disabled']}
+          </button>
           <span>{tabs.length} 个标签</span>
           <span>{language}</span>
           <span>
@@ -396,6 +423,8 @@ export default function App() {
           <span>UTF-8</span>
         </span>
       </footer>
+
+      {syncOpen && <SyncPanel onClose={() => setSyncOpen(false)} />}
 
       <Palette
         open={palette === 'command'}

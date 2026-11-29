@@ -29,7 +29,7 @@
 
 </details>
 
-> 状态：**M3 题库已接**。力扣搜题 / 拉题面 / 样例、洛谷按题号拉题，一键生成 `README.md + solution.cpp + solution.py + meta.json`；GitHub 同步（M4）还没做。
+> 状态：**M4 同步已通**。题库拉题 → 本地编译运行 → 定时把题解推到私有 GitHub 仓（REST API，不走 git 协议）；`M5 语言智能` 与 `M6 打包分发` 还没做。
 
 ## 它要解决什么
 
@@ -96,7 +96,7 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 - [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；中文输入法待实机确认
 - [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
 - [x] **M3 题库** —— 力扣搜题 / 题面 / 样例 / 代码骨架；洛谷按题号拉题（`lentille-context` 解析）；一键生成题解目录
-- [ ] **M4 同步** —— 定时 commit / push、冲突与离线处理
+- [x] **M4 同步** —— GitHub REST API 建 commit（不走 git 协议）、按 blob 哈希增量、增删改都已验、定时器 + 状态栏
 - [ ] **M5 语言智能** —— clangd / pyright
 - [ ] **M6 分发** —— 安装包与自动更新
 

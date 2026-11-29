@@ -88,6 +88,23 @@ export interface CreateProblemResult {
   files: string[]
 }
 
+export interface SyncSettings {
+  owner: string
+  repo: string
+  branch: string
+  intervalMinutes: number
+  hasToken: boolean
+  enabled: boolean
+}
+
+export interface SyncStatus {
+  state: 'idle' | 'syncing' | 'ok' | 'error' | 'disabled'
+  message: string
+  lastSyncAt: string | null
+  lastCommit: string | null
+  pendingFiles: number | null
+}
+
 declare global {
   interface Window {
     api: {
@@ -103,6 +120,15 @@ declare global {
       ojSearch: (oj: OjId, keyword: string) => Promise<ProblemBrief[]>
       ojFetch: (oj: OjId, id: string) => Promise<ProblemDetail>
       ojCreate: (oj: OjId, id: string) => Promise<CreateProblemResult>
+      syncSettings: () => Promise<SyncSettings>
+      syncStatus: () => Promise<SyncStatus>
+      syncSave: (patch: Partial<SyncSettings> & { token?: string }) => Promise<SyncSettings>
+      syncNow: () => Promise<SyncStatus>
+      syncTest: (patch?: Partial<SyncSettings> & { token?: string }) => Promise<{
+        login: string
+        private: boolean
+      }>
+      onSyncStatus: (handler: (status: SyncStatus) => void) => () => void
     }
   }
 }

@@ -998,3 +998,114 @@ kbd {
 .markdown img {
   max-width: 100%;
 }
+/* ---------- 同步（M4） ---------- */
+.sync-badge {
+  padding: 0 8px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.sync-badge:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sync-badge.is-ok {
+  color: var(--green);
+}
+
+.sync-badge.is-error {
+  color: var(--red);
+}
+
+.sync-badge.is-syncing {
+  color: var(--accent);
+}
+
+.sync-panel {
+  width: min(560px, 84vw);
+  margin-top: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+
+.sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sync-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px;
+}
+
+.sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.sync-field-wide {
+  grid-column: 1 / -1;
+}
+
+.sync-field input {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.sync-field input:focus {
+  border-color: var(--accent);
+}
+
+.sync-check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.sync-hint {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--green);
+}
+
+.sync-body .oj-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 14px;
+}
+
+.sync-spacer {
+  flex: 1;
+}

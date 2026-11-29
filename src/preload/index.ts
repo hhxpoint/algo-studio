@@ -14,7 +14,17 @@ const api = {
   runProgram: (req: unknown) => ipcRenderer.invoke('runner:run', req),
   ojSearch: (oj: string, keyword: string) => ipcRenderer.invoke('oj:search', oj, keyword),
   ojFetch: (oj: string, id: string) => ipcRenderer.invoke('oj:fetch', oj, id),
-  ojCreate: (oj: string, id: string) => ipcRenderer.invoke('oj:create', oj, id)
+  ojCreate: (oj: string, id: string) => ipcRenderer.invoke('oj:create', oj, id),
+  syncSettings: () => ipcRenderer.invoke('sync:settings'),
+  syncStatus: () => ipcRenderer.invoke('sync:status'),
+  syncSave: (patch: unknown) => ipcRenderer.invoke('sync:save', patch),
+  syncNow: () => ipcRenderer.invoke('sync:now'),
+  syncTest: (patch: unknown) => ipcRenderer.invoke('sync:test', patch),
+  onSyncStatus: (handler: (status: unknown) => void) => {
+    const listener = (_event: unknown, status: unknown): void => handler(status)
+    ipcRenderer.on('sync:status', listener)
+    return () => ipcRenderer.removeListener('sync:status', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('api', api)
