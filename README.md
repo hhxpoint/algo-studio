@@ -66,8 +66,8 @@ Algo Studio 把这一串收进一个窗口：
 
 从 [Releases](https://github.com/hhxpoint/algo-studio/releases) 下载：
 
-- `Algo Studio-0.1.0-x64.exe` —— 安装版（可选目录、建快捷方式）
-- `Algo Studio-0.1.0-portable.exe` —— 免安装版，拷走就能用
+- `Algo.Studio-0.1.0-x64.exe` —— 安装版（可选目录、建快捷方式）
+- `Algo.Studio-0.1.0-portable.exe` —— 免安装版，拷走就能用
 
 > 目前没有代码签名证书，Windows 首次运行会弹 SmartScreen「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
 
