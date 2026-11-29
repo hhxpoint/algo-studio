@@ -60,6 +60,34 @@ export interface RunRequest {
   timeLimitMs?: number
 }
 
+export type OjId = 'leetcode' | 'luogu'
+
+export interface ProblemBrief {
+  id: string
+  title: string
+  slug: string
+  difficulty: string
+  paidOnly?: boolean
+  tags?: string[]
+}
+
+export interface ProblemSample {
+  input: string
+  output: string
+}
+
+export interface ProblemDetail extends ProblemBrief {
+  content: string
+  samples: ProblemSample[]
+  codeTemplates: Record<string, string>
+  url: string
+}
+
+export interface CreateProblemResult {
+  dir: string
+  files: string[]
+}
+
 declare global {
   interface Window {
     api: {
@@ -72,6 +100,9 @@ declare global {
       saveSession: (data: SessionData) => Promise<void>
       detectToolchains: () => Promise<ToolchainInfo[]>
       runProgram: (req: RunRequest) => Promise<RunResult>
+      ojSearch: (oj: OjId, keyword: string) => Promise<ProblemBrief[]>
+      ojFetch: (oj: OjId, id: string) => Promise<ProblemDetail>
+      ojCreate: (oj: OjId, id: string) => Promise<CreateProblemResult>
     }
   }
 }

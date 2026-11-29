@@ -6,7 +6,14 @@
 ![status](https://img.shields.io/badge/status-M0%20%E9%AA%A8%E6%9E%B6-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-![Algo Studio](docs/screenshot-run.png)
+![Algo Studio](docs/screenshot-oj.png)
+
+<details>
+<summary>编译运行与样例判题（M2）</summary>
+
+![运行面板](docs/screenshot-run.png)
+
+</details>
 
 <details>
 <summary>编辑与标签（M1）</summary>
@@ -22,7 +29,7 @@
 
 </details>
 
-> 状态：**M2 本地编译运行已通**。C++ / Python / Java 能编译、能跑样例、能判 AC/WA/TLE/RE/CE；题库对接（M3）还没接。
+> 状态：**M3 题库已接**。力扣搜题 / 拉题面 / 样例、洛谷按题号拉题，一键生成 `README.md + solution.cpp + solution.py + meta.json`；GitHub 同步（M4）还没做。
 
 ## 它要解决什么
 
@@ -62,8 +69,17 @@ Algo Studio 把这一串收进一个窗口：
 ```bash
 npm install
 npm run dev        # 开发模式（HMR）
-npm test           # 单元测试（标签状态机、模糊搜索）
+npm test           # 单元测试 + 子进程集成测试（不联网）
 npm run verify     # 类型检查 + 单测 + 构建 + 冒烟截图，提交前跑这个
+```
+
+要验真接口（会真的来一次力扣 / 洛谷请求，CI 上跳过）：
+
+```bash
+# PowerShell
+$env:ALGO_LIVE_OJ='1'; npx vitest run src/main/core/oj/live.test.ts
+# bash
+ALGO_LIVE_OJ=1 npx vitest run src/main/core/oj/live.test.ts
 ```
 
 `npm run verify` 会真正启动一次构建产物、截两张图到 `out/`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
@@ -79,7 +95,7 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 - [x] **M0 骨架** —— 开窗、开目录、文件树、编辑、保存、路径越界校验、冒烟测试、CI
 - [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；中文输入法待实机确认
 - [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
-- [ ] **M3 题库** —— 力扣搜索 / 拉题 / 一键建文件；洛谷（降级兜底）
+- [x] **M3 题库** —— 力扣搜题 / 题面 / 样例 / 代码骨架；洛谷按题号拉题（`lentille-context` 解析）；一键生成题解目录
 - [ ] **M4 同步** —— 定时 commit / push、冲突与离线处理
 - [ ] **M5 语言智能** —— clangd / pyright
 - [ ] **M6 分发** —— 安装包与自动更新

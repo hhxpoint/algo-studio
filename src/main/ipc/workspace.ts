@@ -28,6 +28,11 @@ export interface TreeNode {
 
 let allowedRoot: string | null = null
 
+/** 给题库等模块用：当前工作区根目录 */
+export function getWorkspaceRoot(): string | null {
+  return allowedRoot
+}
+
 /** 所有文件操作必须先过这一关：路径必须落在已授权工作区内 */
 function assertInside(target: string): string {
   if (!allowedRoot) throw new Error('尚未打开工作区')

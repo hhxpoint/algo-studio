@@ -51,7 +51,7 @@ if (existsSync(shot)) rmSync(shot)
 // 每次冒烟从干净的现场开始：否则上一轮的 session.json 会恢复出额外标签，截图不可复现
 rmSync(join(userData, 'session.json'), { force: true })
 
-const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_CLICK_FILES: '2', ALGO_SMOKE_PALETTE: '1', ALGO_SMOKE_RUN: '1' }
+const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_CLICK_FILES: '2', ALGO_SMOKE_PALETTE: '1', ALGO_SMOKE_RUN: '1', ALGO_SMOKE_OJ: '1', ALGO_OJ_FIXTURE: join(root, 'src', 'main', 'core', 'oj', '__fixtures__') }
 delete env.ELECTRON_RUN_AS_NODE // 见 scripts/dev.mjs 的注释
 
 const child = spawn(

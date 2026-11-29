@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
 import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
+import { registerOjIpc } from './ipc/oj'
 
 const isDev = !app.isPackaged
 /** 冒烟模式：不开窗、截图到 out/smoke.png 后立即退出，用于 CI 与本地回归 */
@@ -182,8 +183,74 @@ function runSmokeTest(win: BrowserWindow): void {
           await new Promise((r) => setTimeout(r, 300))
         }
 
-        // 端到端跑一次真实程序：切文件 -> 开面板 -> 填样例 -> 点运行 -> 等判决 -> 截图
+        // 题库面板：搜索 -> 打开题面 -> 创建文件（fixture 模式，不联网）
+        if (process.env['ALGO_SMOKE_OJ'] === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          console.log('[smoke] step: 切到题库')
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '题库'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+
+          await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('[data-testid="oj-keyword"]')
+            if (!el) return false
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+            setter.call(el, '两数')
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            return true
+          })()`)
+          await sleep(200)
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.oj-search .ghost-btn')][0]; if (!b) return false; b.click(); return true })()`
+          )
+
+          let rows = 0
+          for (let i = 0; i < 25 && rows === 0; i++) {
+            await sleep(200)
+            rows = (await wc.executeJavaScript(
+              `document.querySelectorAll('.oj-row').length`
+            )) as number
+          }
+          console.log(`[smoke] 题库结果: ${rows}`)
+          if (rows === 0) rendererError ??= '题库搜索没有结果'
+
+          await wc.executeJavaScript(`document.querySelector('.oj-row')?.click()`)
+          let hasDetail = false
+          for (let i = 0; i < 25 && !hasDetail; i++) {
+            await sleep(200)
+            hasDetail = (await wc.executeJavaScript(
+              `Boolean(document.querySelector('.oj-detail'))`
+            )) as boolean
+          }
+          console.log(`[smoke] 题面加载: ${hasDetail}`)
+          if (!hasDetail) rendererError ??= '题面没有加载出来'
+
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-oj.png'))
+          console.log('[smoke] captured out/smoke-oj.png')
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="oj-create"]')?.click()`
+          )
+          let created = ''
+          for (let i = 0; i < 40 && !created; i++) {
+            await sleep(250)
+            created = (await wc.executeJavaScript(
+              `document.querySelector('.oj-created')?.textContent ?? ''`
+            )) as string
+          }
+          console.log(`[smoke] 创建题解: ${created || '(无)'}`)
+          if (!created) rendererError ??= '创建题解文件失败'
+        }
+
         if (process.env['ALGO_SMOKE_RUN'] === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          // 题库那一步把侧栏切走了，跑之前先切回文件树
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '文件'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+
           // 先切到 answer.py（Python 程序，不用编译，跑的路径最短）。
           // 顺序很重要：如果先点运行，跑的会是 C++ 那个文件，bits/stdc++.h 编译要好几秒，
           // 期间按钮一直是「运行中…」，后续点击全被吞掉。
@@ -293,6 +360,7 @@ if (!gotLock) {
     registerWorkspaceIpc()
     registerSessionIpc()
     registerRunnerIpc()
+    registerOjIpc()
 
     // 启动时预置工作区：冒烟测试用它注入 fixture，其余情况恢复上次目录
     const presetDir = process.env['ALGO_OPEN_DIR']

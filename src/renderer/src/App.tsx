@@ -4,6 +4,7 @@ import FileTree from './components/FileTree'
 import Tabs from './components/Tabs'
 import Palette, { type PaletteItem } from './components/Palette'
 import RunPanel from './components/RunPanel'
+import ProblemPanel from './components/ProblemPanel'
 import { useActiveTab, useWorkspace } from './state/store'
 import { useRun } from './state/runStore'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
@@ -47,6 +48,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [palette, setPalette] = useState<PaletteMode>(null)
+  const [side, setSide] = useState<'files' | 'oj'>('files')
 
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
@@ -311,23 +313,42 @@ export default function App() {
 
       <div className="body">
         <aside className="sidebar">
-          <div className="sidebar-head">
-            <span className="sidebar-title" title={root ?? ''}>
-              {rootName ?? '未打开目录'}
-            </span>
+          <div className="side-tabs">
+            <button
+              className={`side-tab${side === 'files' ? ' is-active' : ''}`}
+              onClick={() => setSide('files')}
+            >
+              文件
+            </button>
+            <button
+              className={`side-tab${side === 'oj' ? ' is-active' : ''}`}
+              onClick={() => setSide('oj')}
+            >
+              题库
+            </button>
+            <span className="side-tabs-spacer" />
             <button className="ghost-btn" onClick={() => void openFolder()} title="Ctrl+O">
               打开
             </button>
           </div>
-          {tree.length > 0 ? (
-            <FileTree tree={tree} rootName={rootName ?? ''} currentPath={activePath} onOpen={openFile} />
+          {side === 'files' ? (
+            tree.length > 0 ? (
+              <FileTree
+                tree={tree}
+                rootName={rootName ?? ''}
+                currentPath={activePath}
+                onOpen={openFile}
+              />
+            ) : (
+              <div className="sidebar-empty">
+                <p>还没有打开目录</p>
+                <button className="primary-btn" onClick={() => void openFolder()}>
+                  选择刷题目录
+                </button>
+              </div>
+            )
           ) : (
-            <div className="sidebar-empty">
-              <p>还没有打开目录</p>
-              <button className="primary-btn" onClick={() => void openFolder()}>
-                选择刷题目录
-              </button>
-            </div>
+            <ProblemPanel />
           )}
         </aside>
 

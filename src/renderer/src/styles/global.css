@@ -712,3 +712,289 @@ kbd {
 .run-diff-line {
   margin-top: 2px;
 }
+/* ---------- 侧栏分区（文件 / 题库） ---------- */
+.side-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  flex: 0 0 34px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-tab {
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.side-tab:hover {
+  color: var(--text-dim);
+  background: var(--bg-hover);
+}
+
+.side-tab.is-active {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.side-tabs-spacer {
+  flex: 1;
+}
+
+/* ---------- 题库面板 ---------- */
+.oj {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.oj-toolbar {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oj-switch {
+  display: flex;
+  gap: 4px;
+}
+
+.oj-tab {
+  flex: 1;
+  padding: 5px 0;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.oj-tab.is-active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.oj-search {
+  display: flex;
+  gap: 4px;
+}
+
+.oj-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.oj-search input:focus {
+  border-color: var(--accent);
+}
+
+.oj-error {
+  margin: 6px 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: #2a1d22;
+  border: 1px solid #4a2b33;
+  color: #f0b8c4;
+  font-size: 11.5px;
+  user-select: text;
+}
+
+.oj-list {
+  flex: 1;
+  overflow: auto;
+  padding: 6px;
+}
+
+.oj-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.oj-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+  font-size: 12px;
+}
+
+.oj-row:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.oj-row-id {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.oj-row-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oj-row-diff {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #e0af68;
+}
+
+.oj-detail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px 16px;
+  user-select: text;
+}
+
+.oj-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.oj-detail-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.oj-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.oj-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.oj-created {
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: #1b2a1f;
+  border: 1px solid #2f4a36;
+  color: var(--green);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.oj-samples {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.oj-sample {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.oj-sample-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: var(--bg-hover);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.oj-sample-io {
+  margin: 0;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  border-top: 1px solid var(--border);
+}
+
+.oj-content {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  font-size: 13px;
+  color: var(--text);
+  margin: 12px 0 6px;
+}
+
+.markdown p {
+  margin: 6px 0;
+}
+
+.markdown code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+.markdown pre {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: auto;
+}
+
+.markdown pre code {
+  background: none;
+  color: var(--text);
+  padding: 0;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+
+.markdown img {
+  max-width: 100%;
+}
