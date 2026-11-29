@@ -1,0 +1,89 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { runOnce } from './runner'
+
+/** 没装 python 的机器（比如干净的 CI Windows）跳过，而不是红一片 */
+function hasPython(): boolean {
+  try {
+    execFileSync('python', ['--version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const enabled = hasPython()
+const dirs: string[] = []
+
+function workspace(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'algo-studio-test-'))
+  dirs.push(dir)
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(dir, name), content, 'utf8')
+  }
+  return dir
+}
+
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+})
+
+describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
+  it('喂 stdin、收 stdout、判 AC', async () => {
+    const dir = workspace({ 'a.py': 'a, b = map(int, input().split())\nprint(a + b)\n' })
+    const result = await runOnce({
+      file: join(dir, 'a.py'),
+      lang: 'python',
+      stdin: '3 4\n',
+      expected: '7',
+      buildDir: join(dir, 'build')
+    })
+    expect(result.status).toBe('AC')
+    expect(result.stdout.trim()).toBe('7')
+  }, 20000)
+
+  it('答案不对判 WA', async () => {
+    const dir = workspace({ 'b.py': 'print(1)\n' })
+    const result = await runOnce({
+      file: join(dir, 'b.py'),
+      lang: 'python',
+      stdin: '',
+      expected: '2',
+      buildDir: join(dir, 'build')
+    })
+    expect(result.status).toBe('WA')
+  }, 20000)
+
+  it('死循环会被超时杀掉并判 TLE', async () => {
+    const dir = workspace({ 'loop.py': 'while True:\n    pass\n' })
+    const started = Date.now()
+    const result = await runOnce({
+      file: join(dir, 'loop.py'),
+      lang: 'python',
+      stdin: '',
+      expected: null,
+      buildDir: join(dir, 'build'),
+      timeLimitMs: 800
+    })
+    const elapsed = Date.now() - started
+    expect(result.status).toBe('TLE')
+    // 真的把它杀了，而不是一直等到自己退出
+    expect(elapsed).toBeLessThan(15000)
+  }, 30000)
+
+  it('非零退出判 RE 并带回 stderr', async () => {
+    const dir = workspace({ 'boom.py': 'raise SystemExit("炸了")\n' })
+    const result = await runOnce({
+      file: join(dir, 'boom.py'),
+      lang: 'python',
+      stdin: '',
+      expected: '1',
+      buildDir: join(dir, 'build')
+    })
+    expect(result.status).toBe('RE')
+    expect(result.stderr).toContain('炸了')
+  }, 20000)
+})

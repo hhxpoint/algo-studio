@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
 import { registerSessionIpc, readSession } from './ipc/session'
+import { registerRunnerIpc } from './ipc/runner'
 
 const isDev = !app.isPackaged
 /** 冒烟模式：不开窗、截图到 out/smoke.png 后立即退出，用于 CI 与本地回归 */
@@ -121,9 +122,21 @@ function runSmokeTest(win: BrowserWindow): void {
     rendererError = `did-fail-load ${code} ${desc} ${url}`
   })
 
+  // 任何一步卡住都必须有个总闸：冒烟挂死比冒烟失败更难查
+  let finished = false
+  const finish = (code: number): void => {
+    if (finished) return
+    finished = true
+    app.exit(code)
+  }
+  const watchdog = setTimeout(() => {
+    console.error('[smoke] 超过 120s 未完成，强制退出')
+    finish(2)
+  }, 120_000)
+
   wc.once('did-finish-load', () => {
-    setTimeout(async () => {
-      try {
+    setTimeout(() => {
+      void (async () => {
         // 让冒烟真正走一遍「点开若干个文件」，而不是只截一张空壳界面
         const clickCount = Number(process.env['ALGO_SMOKE_CLICK_FILES'] ?? '0')
         if (clickCount > 0) {
@@ -162,17 +175,102 @@ function runSmokeTest(win: BrowserWindow): void {
           if (!opened) rendererError ??= '命令面板未打开'
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-palette.png'))
           console.log('[smoke] captured out/smoke-palette.png')
+          // 关掉面板，否则后面的截图全是它盖在上面
+          await wc.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
+          )
+          await new Promise((r) => setTimeout(r, 300))
         }
-      } catch (err) {
-        rendererError ??= `capture failed: ${String(err)}`
-      }
-      if (rendererError) {
-        console.error(`[smoke] FAILED: ${rendererError}`)
-        app.exit(1)
-      } else {
-        console.log('[smoke] PASSED')
-        app.exit(0)
-      }
+
+        // 端到端跑一次真实程序：切文件 -> 开面板 -> 填样例 -> 点运行 -> 等判决 -> 截图
+        if (process.env['ALGO_SMOKE_RUN'] === '1') {
+          // 先切到 answer.py（Python 程序，不用编译，跑的路径最短）。
+          // 顺序很重要：如果先点运行，跑的会是 C++ 那个文件，bits/stdc++.h 编译要好几秒，
+          // 期间按钮一直是「运行中…」，后续点击全被吞掉。
+          const switched = await wc.executeJavaScript(`(() => {
+            const el = [...document.querySelectorAll('[data-type="file"]')]
+              .find((e) => (e.getAttribute('data-path') || '').endsWith('answer.py'))
+            if (!el) return false
+            el.click()
+            return true
+          })()`)
+          console.log(`[smoke] 切到 answer.py: ${switched}`)
+          await new Promise((r) => setTimeout(r, 800))
+          const activeTab = await wc.executeJavaScript(
+            `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? '(无)'`
+          )
+          console.log(`[smoke] 当前标签: ${activeTab}`)
+
+          console.log('[smoke] step: 打开运行面板')
+          const openedPanel = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="run-inline"]'); if (!b) return false; b.click(); return true })()`
+          )
+          console.log(`[smoke] 运行按钮: ${openedPanel}`)
+
+          // 等第一次空跑结束（按钮从「运行中…」恢复），否则下一次点击会被 disabled 吞掉
+          let idle = false
+          for (let i = 0; i < 40 && !idle; i++) {
+            await new Promise((r) => setTimeout(r, 250))
+            idle = (await wc.executeJavaScript(
+              `(() => { const b = document.querySelector('[data-testid="run-button"]'); return b ? !b.disabled : false })()`
+            )) as boolean
+          }
+          console.log(`[smoke] 空跑结束: ${idle}`)
+
+          const filled = await wc.executeJavaScript(`(() => {
+            const setValue = (el, v) => {
+              const proto = HTMLTextAreaElement.prototype
+              Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v)
+              el.dispatchEvent(new Event('input', { bubbles: true }))
+            }
+            const stdin = document.querySelector('[data-testid="run-stdin"]')
+            const expected = document.querySelector('[data-testid="run-expected"]')
+            if (!stdin || !expected) return false
+            setValue(stdin, '1 2')
+            setValue(expected, '3')
+            return true
+          })()`)
+          console.log(`[smoke] 填写样例: ${filled}`)
+          await new Promise((r) => setTimeout(r, 300))
+
+          console.log('[smoke] step: 点击运行')
+          const beforeRun = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="run-button"]'); return b ? { disabled: b.disabled, label: b.textContent } : null })()`
+          )
+          console.log(`[smoke] 运钮状态: ${JSON.stringify(beforeRun)}`)
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="run-button"]')?.click()`
+          )
+
+          let verdict = ''
+          for (let i = 0; i < 40; i++) {
+            await new Promise((r) => setTimeout(r, 300))
+            const next = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="run-status"]')?.textContent ?? ''`
+            )) as string
+            if (next) verdict = next
+            if (verdict.includes('AC')) break
+          }
+          console.log(`[smoke] 运行判决: ${verdict || '(无)'}`)
+          if (!verdict.includes('AC')) rendererError ??= `样例运行未通过: ${verdict || '没有结果'}`
+
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-run.png'))
+          console.log('[smoke] captured out/smoke-run.png')
+        }
+      })()
+        .catch((err) => {
+          rendererError ??= `冒烟异常: ${String(err)}`
+        })
+        .finally(() => {
+          clearTimeout(watchdog)
+          if (rendererError) {
+            console.error(`[smoke] FAILED: ${rendererError}`)
+            finish(1)
+          } else {
+            console.log('[smoke] PASSED')
+            finish(0)
+          }
+        })
     }, 2500)
   })
 }
@@ -194,6 +292,7 @@ if (!gotLock) {
     Menu.setApplicationMenu(null)
     registerWorkspaceIpc()
     registerSessionIpc()
+    registerRunnerIpc()
 
     // 启动时预置工作区：冒烟测试用它注入 fixture，其余情况恢复上次目录
     const presetDir = process.env['ALGO_OPEN_DIR']

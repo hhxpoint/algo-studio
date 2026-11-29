@@ -29,6 +29,16 @@ export default function Palette({ open, placeholder, items, emptyText, onClose }
     requestAnimationFrame(() => inputRef.current?.focus())
   }, [open])
 
+  // Esc 在整个窗口都生效：焦点跑到别处时也能关掉
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   const filtered = useMemo(
     () => fuzzyFilter(items, query, (i) => `${i.label} ${i.hint ?? ''}`),
     [items, query]

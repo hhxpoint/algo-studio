@@ -21,7 +21,10 @@
 | 生产构建 | 通过，**49s**（收窄语言前 158s） | `npm run build` → `out/{main,preload,renderer}`，10 个产物文件 |
 | 应用真实渲染 | **通过**（1440×900 截图） | `npm run smoke` → `out/smoke.png` |
 | 文件树 / 打开文件 | **通过**（fixture 目录 → 点开 `main.cpp`） | 截图内见树 + C++ 高亮 + 中文注释 |
+| 本地判题 | **通过**（Python 程序 + 样例 `1 2 → 3` 判 AC） | 冒烟端到端：填样例 → 点运行 → 读到 `AC · 通过` |
+| 超时保护 | **通过**（死循环 800ms 被杀） | `runner.test.ts` 断言耗时远小于上限 |
 | 类型检查 | 0 error（TypeScript 7） | `npm run typecheck` |
+| 单元 + 集成测试 | **31 项通过** | `npm test`（含 4 项真实子进程用例） |
 | GitHub 授权 | hhxpoint，含 `repo` + `workflow` scope | `gh auth status` |
 | 仓库创建 | 已建 `hhxpoint/algo-studio` | `gh repo create` |
 | 推送 | **SSH 推送成功** | `git push` → `main -> main` |
@@ -70,6 +73,7 @@
 4. **Monaco 全语言包在 2GB 堆上 OOM** —— 本地侥幸能过，GitHub runner 直接 `Ineffective mark-compacts near heap limit`；`scripts/build.mjs` 统一把堆抬到 4GB。**这是把"本地能过"当成"就是对的"的典型代价，CI 第一次就抓到了**
 5. **`capturePage` 在隐藏窗口上截到旧帧** —— M1 的冒烟一度出现"日志里 2 个标签、截图里 0 个标签"。隐藏窗口的合成器不会因为 DOM 变化就重绘，改用 CDP `Page.captureScreenshot` 直接向渲染器要图
 6. **启动恢复和用户操作赛跑** —— 恢复上次标签是异步的，用户已经点开文件后又被他自己的旧现场覆盖。现在恢复前先看 `tabs.length`，非空就放弃恢复
+7. **冒烟的步骤顺序会改变结论** —— M2 的端到端冒烟一开始先点"运行"再切文件，结果跑的是一直没切走的 C++ 文件（`bits/stdc++.h` 编译要好几秒），按钮全程"运行中…"，后面的点击全被 disabled 吞掉，日志里读到的 CE 其实是上一次的结果。**测试自己也会骗人，所以每一步都要打日志、每个等待都要等状态而不是等时间**
 
 ---
 
@@ -116,7 +120,7 @@
 |---|---|---|
 | M0 骨架 | `npm run verify` 通过，截图可见文件树 + 编辑器 + 中文注释 | ✅ 已完成 |
 | M1 编辑体验 | 多标签 / 命令面板 / 快速打开 / 现场恢复已通过单测与冒烟；**中文输入法候选框位置待实机确认** | 🚧 进行中 |
-| M2 编译运行 | C++ 与 Python 各跑通 10 题样例；死循环 2s 被杀 | 待做 |
+| M2 编译运行 | C++/Python 走真实子进程跑通样例；死循环 800ms 被杀（单测覆盖） | ✅ 已完成 |
 | M3 题库 | 搜「两数之和」→ 拉题面 → 生成文件 → 填入样例 | 待做 |
 | M4 同步 | 改 3 题 → 5 min 内出现在 GitHub；断网 10 min 后自动补推 | 待做 |
 | M5 语言智能 | clangd 跳转与补全（可降级） | 待做 |

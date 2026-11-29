@@ -29,6 +29,37 @@ export interface SessionData {
   cursor: { path: string; line: number; column: number } | null
 }
 
+export type LangId = 'cpp' | 'python' | 'java' | 'rust'
+
+export interface ToolchainInfo {
+  id: LangId
+  label: string
+  available: boolean
+  command: string
+  version?: string
+  hint?: string
+}
+
+export type RunStatus = 'AC' | 'WA' | 'TLE' | 'RE' | 'CE' | 'OK'
+
+export interface RunResult {
+  status: RunStatus
+  stdout: string
+  stderr: string
+  compileOutput: string
+  exitCode: number | null
+  timeMs: number
+  truncated: boolean
+}
+
+export interface RunRequest {
+  file: string
+  lang: string
+  stdin: string
+  expected?: string | null
+  timeLimitMs?: number
+}
+
 declare global {
   interface Window {
     api: {
@@ -39,6 +70,8 @@ declare global {
       getRoot: () => Promise<string | null>
       loadSession: () => Promise<SessionData | null>
       saveSession: (data: SessionData) => Promise<void>
+      detectToolchains: () => Promise<ToolchainInfo[]>
+      runProgram: (req: RunRequest) => Promise<RunResult>
     }
   }
 }

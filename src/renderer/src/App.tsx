@@ -3,8 +3,10 @@ import Editor from './editor/Editor'
 import FileTree from './components/FileTree'
 import Tabs from './components/Tabs'
 import Palette, { type PaletteItem } from './components/Palette'
+import RunPanel from './components/RunPanel'
 import { useActiveTab, useWorkspace } from './state/store'
-import { detectLanguage, LANGUAGE_LABEL } from './utils/language'
+import { useRun } from './state/runStore'
+import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
 import { basename } from './utils/path'
 import type { TreeNode } from './types'
 
@@ -36,6 +38,10 @@ export default function App() {
   const consumeRestoreCursor = useWorkspace((s) => s.consumeRestoreCursor)
 
   const active = useActiveTab()
+
+  const toolchains = useRun((s) => s.toolchains)
+  const setToolchains = useRun((s) => s.setToolchains)
+  const runOpen = useRun((s) => s.open)
 
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
   const [toast, setToast] = useState<string | null>(null)
@@ -106,6 +112,70 @@ export default function App() {
     [closeTab]
   )
 
+  const runnerLang = active ? toRunnerLang(detectLanguage(active.path)) : null
+  const toolchain = runnerLang ? toolchains.find((t) => t.id === runnerLang) : undefined
+  const canRun = Boolean(active && runnerLang && toolchain?.available)
+  const disabledReason = !active
+    ? '先打开一个文件'
+    : !runnerLang
+      ? '这个文件类型不支持本地运行'
+      : !toolchain
+        ? '工具链还在探测'
+        : !toolchain.available
+          ? (toolchain.hint ?? '没有找到可用的编译器')
+          : null
+
+  const runActive = useCallback(async () => {
+    const state = useWorkspace.getState()
+    const tab = state.tabs.find((t) => t.path === state.activePath)
+    const run = useRun.getState()
+    run.setOpen(true)
+    if (!tab) return
+
+    const lang = toRunnerLang(detectLanguage(tab.path))
+    if (!lang) {
+      run.setError('这个文件类型不支持本地运行')
+      return
+    }
+
+    run.setRunning(true)
+    run.reset()
+    try {
+      // 跑的是磁盘上的文件，先落盘，别让用户对着屏幕上的新代码看旧结果
+      if (tab.content !== tab.saved) {
+        await window.api.writeFile(tab.path, tab.content)
+        useWorkspace.getState().markSaved(tab.path)
+      }
+      const expected = run.expected.trim() ? run.expected : null
+      const result = await window.api.runProgram({
+        file: tab.path,
+        lang,
+        stdin: run.stdin,
+        expected
+      })
+      run.setResult(result)
+    } catch (e) {
+      run.setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      run.setRunning(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void window.api
+      .detectToolchains()
+      .then((list) => {
+        if (!cancelled) setToolchains(list)
+      })
+      .catch(() => {
+        // 探测失败就让运行按钮保持禁用，不影响编辑
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [setToolchains])
+
   // 启动时恢复现场：主进程已按下 session.root 打开目录，这里把标签接回去
   useEffect(() => {
     let cancelled = false
@@ -163,6 +233,12 @@ export default function App() {
     () => [
       { id: 'open-folder', label: '打开目录…', hint: 'Ctrl+O', run: () => void openFolder() },
       { id: 'save', label: '保存当前文件', hint: 'Ctrl+S', run: () => void save() },
+      { id: 'run', label: '运行当前文件', hint: 'Ctrl+Enter', run: () => void runActive() },
+      {
+        id: 'toggle-run',
+        label: runOpen ? '收起运行面板' : '展开运行面板',
+        run: () => useRun.getState().toggle()
+      },
       {
         id: 'close-tab',
         label: '关闭当前标签',
@@ -177,7 +253,7 @@ export default function App() {
         run: () => setPalette('file')
       }
     ],
-    [activePath, closeAll, closeTabWithGuard, openFolder, save]
+    [activePath, closeAll, closeTabWithGuard, openFolder, runActive, runOpen, save]
   )
 
   const fileItems: PaletteItem[] = useMemo(
@@ -196,7 +272,10 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
       const key = e.key.toLowerCase()
-      if (key === 'o') {
+      if (key === 'enter') {
+        e.preventDefault()
+        void runActive()
+      } else if (key === 'o') {
         e.preventDefault()
         void openFolder()
       } else if (key === 'p' && e.shiftKey) {
@@ -212,7 +291,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activePath, closeTabWithGuard, openFolder])
+  }, [activePath, closeTabWithGuard, openFolder, runActive])
 
   const language = active ? LANGUAGE_LABEL[detectLanguage(active.path)] ?? '纯文本' : ''
   const relPath = active && root ? active.path.slice(root.length + 1) : ''
@@ -253,12 +332,23 @@ export default function App() {
         </aside>
 
         <main className="main">
-          <Tabs
-            tabs={tabs}
-            activePath={activePath}
-            onActivate={activate}
-            onClose={closeTabWithGuard}
-          />
+          <div className="tabbar-row">
+            <Tabs
+              tabs={tabs}
+              activePath={activePath}
+              onActivate={activate}
+              onClose={closeTabWithGuard}
+            />
+            <button
+              className="tabbar-run"
+              disabled={!canRun}
+              title={disabledReason ?? 'Ctrl+Enter'}
+              onClick={() => void runActive()}
+              data-testid="run-inline"
+            >
+              ▶ 运行
+            </button>
+          </div>
           <Editor
             tabs={tabs}
             tab={active}
@@ -268,6 +358,7 @@ export default function App() {
             onCursor={setCursor}
             onCursorRestored={consumeRestoreCursor}
           />
+          <RunPanel canRun={canRun} disabledReason={disabledReason} onRun={() => void runActive()} />
         </main>
       </div>
 

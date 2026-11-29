@@ -6,7 +6,14 @@
 ![status](https://img.shields.io/badge/status-M0%20%E9%AA%A8%E6%9E%B6-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-![Algo Studio M1 界面](docs/screenshot-m1.png)
+![Algo Studio](docs/screenshot-run.png)
+
+<details>
+<summary>编辑与标签（M1）</summary>
+
+![编辑界面](docs/screenshot-m1.png)
+
+</details>
 
 <details>
 <summary>命令面板（Ctrl+Shift+P）</summary>
@@ -15,7 +22,7 @@
 
 </details>
 
-> 状态：**M1 进行中**。已完成多标签、命令面板、快速打开、现场恢复；编译运行（M2）还没接。
+> 状态：**M2 本地编译运行已通**。C++ / Python / Java 能编译、能跑样例、能判 AC/WA/TLE/RE/CE；题库对接（M3）还没接。
 
 ## 它要解决什么
 
@@ -70,8 +77,8 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## 路线图
 
 - [x] **M0 骨架** —— 开窗、开目录、文件树、编辑、保存、路径越界校验、冒烟测试、CI
-- [x] **M1 编辑体验（进行中）** —— 多标签 / 命令面板 / 快速打开 / 现场恢复 / 单测已通；搜索替换走 Monaco 内建 `Ctrl+F`；中文输入法待实机确认
-- [ ] **M2 编译运行** —— 工具链探测、编译任务、样例测试、结果 diff
+- [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；中文输入法待实机确认
+- [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
 - [ ] **M3 题库** —— 力扣搜索 / 拉题 / 一键建文件；洛谷（降级兜底）
 - [ ] **M4 同步** —— 定时 commit / push、冲突与离线处理
 - [ ] **M5 语言智能** —— clangd / pyright

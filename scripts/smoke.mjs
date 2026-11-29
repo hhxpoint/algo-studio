@@ -35,7 +35,7 @@ vector<int> twoSum(vector<int>& nums, int target) {
     return {};
 }
 `,
-  'answer.py': 'print(input())\n',
+  'answer.py': 'a, b = map(int, input().split())\nprint(a + b)\n',
   'leetcode/0001-two-sum/README.md': '# 1. 两数之和\n\n给定一个整数数组 nums 和一个整数目标值 target。\n',
   'luogu/P1001/solution.py': 'a, b = map(int, input().split())\nprint(a + b)\n'
 }
@@ -51,7 +51,7 @@ if (existsSync(shot)) rmSync(shot)
 // 每次冒烟从干净的现场开始：否则上一轮的 session.json 会恢复出额外标签，截图不可复现
 rmSync(join(userData, 'session.json'), { force: true })
 
-const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_CLICK_FILES: '2', ALGO_SMOKE_PALETTE: '1' }
+const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_CLICK_FILES: '2', ALGO_SMOKE_PALETTE: '1', ALGO_SMOKE_RUN: '1' }
 delete env.ELECTRON_RUN_AS_NODE // 见 scripts/dev.mjs 的注释
 
 const child = spawn(

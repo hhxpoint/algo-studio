@@ -40,6 +40,13 @@ function assertInside(target: string): string {
   return abs
 }
 
+/** 给其它 IPC 模块复用的同一套边界判断 */
+export function isInsideWorkspace(target: string): boolean {
+  if (!allowedRoot) return false
+  const rel = path.relative(allowedRoot, path.resolve(target))
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
 async function readTree(dir: string, depth: number, counter: { n: number }): Promise<TreeNode[]> {
   if (depth > MAX_DEPTH) return []
   let entries: Dirent[]

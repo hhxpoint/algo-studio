@@ -45,3 +45,12 @@ export const LANGUAGE_LABEL: Record<string, string> = {
   shell: 'Shell',
   plaintext: '纯文本'
 }
+
+/** 编辑器语言 -> 运行器语言。没有对应编译器的返回 null，UI 会禁用运行按钮 */
+export function toRunnerLang(monacoLang: string): 'cpp' | 'python' | 'java' | 'rust' | null {
+  if (monacoLang === 'cpp' || monacoLang === 'c') return 'cpp'
+  if (monacoLang === 'python') return 'python'
+  if (monacoLang === 'java') return 'java'
+  if (monacoLang === 'rust') return 'rust'
+  return null
+}
