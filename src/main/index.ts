@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
+import { registerSessionIpc, readSession } from './ipc/session'
 
 const isDev = !app.isPackaged
 /** 冒烟模式：不开窗、截图到 out/smoke.png 后立即退出，用于 CI 与本地回归 */
@@ -52,11 +53,48 @@ function createWindow(): BrowserWindow {
   return win
 }
 
+/**
+ * 把当前画面截到文件。
+ * 隐藏窗口的合成器不会因为 DOM 变化就重绘，capturePage 经常截到上一帧（标签数对不上就是这么来的）；
+ * 优先走 CDP 的 Page.captureScreenshot（直接从渲染器出图），失败再退回 capturePage。
+ */
+async function captureToFile(
+  wc: {
+    capturePage: () => Promise<{ toPNG: () => Buffer }>
+    debugger: {
+      attach: (v: string) => void
+      detach: () => void
+      sendCommand: (m: string, p?: unknown) => Promise<unknown>
+    }
+  },
+  target: string
+): Promise<void> {
+  try {
+    wc.debugger.attach('1.3')
+    const result = (await wc.debugger.sendCommand('Page.captureScreenshot', {
+      format: 'png'
+    })) as { data: string }
+    await writeFile(target, Buffer.from(result.data, 'base64'))
+    return
+  } catch (err) {
+    console.warn(`[smoke] CDP 截图失败，回退 capturePage: ${String(err)}`)
+  } finally {
+    try {
+      wc.debugger.detach()
+    } catch {
+      // 本来就没挂上，忽略
+    }
+  }
+  const image = await wc.capturePage()
+  await writeFile(target, image.toPNG())
+}
+
 /** 渲染进程一旦抛错，冒烟必须失败，而不是截一张“看起来正常”的空图 */
 function runSmokeTest(win: BrowserWindow): void {
   const wc = win.webContents as unknown as NodeJS.EventEmitter & {
     capturePage: () => Promise<{ toPNG: () => Buffer }>
     executeJavaScript: (code: string) => Promise<unknown>
+    debugger: { attach: (v: string) => void; detach: () => void; sendCommand: (m: string, p?: unknown) => Promise<unknown> }
   }
   let rendererError: string | null = null
 
@@ -86,18 +124,45 @@ function runSmokeTest(win: BrowserWindow): void {
   wc.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
-        // 让冒烟真正走一遍「点开文件」，而不是只截一张空壳界面
-        if (process.env['ALGO_SMOKE_OPEN_FIRST'] === '1') {
-          const clicked = await wc.executeJavaScript(
-            `(() => { const el = document.querySelector('[data-type="file"]'); if (!el) return false; el.click(); return true })()`
-          )
-          console.log(`[smoke] 点击首个文件: ${clicked ? 'ok' : '未找到文件节点'}`)
-          await new Promise((r) => setTimeout(r, 1200))
+        // 让冒烟真正走一遍「点开若干个文件」，而不是只截一张空壳界面
+        const clickCount = Number(process.env['ALGO_SMOKE_CLICK_FILES'] ?? '0')
+        if (clickCount > 0) {
+          for (let i = 0; i < clickCount; i++) {
+            const clicked = await wc.executeJavaScript(
+              `(() => { const els = [...document.querySelectorAll('[data-type="file"]')]; const el = els[${i}]; if (!el) return false; el.click(); return true })()`
+            )
+            console.log(`[smoke] 打开第 ${i + 1} 个文件: ${clicked ? 'ok' : '无更多文件节点'}`)
+            await new Promise((r) => setTimeout(r, 700))
+          }
         }
-        const image = await wc.capturePage()
-        const outPath = join(app.getAppPath(), 'out', 'smoke.png')
-        await writeFile(outPath, image.toPNG())
-        console.log(`[smoke] captured ${outPath}`)
+        // 诊断用：把任意表达式丢进渲染进程跑一遍并打日志
+        const evalCode = process.env['ALGO_SMOKE_EVAL']
+        if (evalCode) {
+          const result = await wc.executeJavaScript(evalCode)
+          console.log(`[smoke][eval] ${JSON.stringify(result)}`)
+        }
+        const tabCount = await wc.executeJavaScript(
+          `document.querySelectorAll('[data-tab]').length`
+        )
+        console.log(`[smoke] 标签数: ${tabCount}`)
+
+        await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke.png'))
+        console.log('[smoke] captured out/smoke.png')
+
+        // 再开一次命令面板，验证它不只是写在代码里
+        if (process.env['ALGO_SMOKE_PALETTE'] === '1') {
+          await wc.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', ctrlKey: true, shiftKey: true, cancelable: true, bubbles: true }))`
+          )
+          await new Promise((r) => setTimeout(r, 600))
+          const opened = await wc.executeJavaScript(
+            `Boolean(document.querySelector('.palette-input'))`
+          )
+          console.log(`[smoke] 命令面板打开: ${opened}`)
+          if (!opened) rendererError ??= '命令面板未打开'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-palette.png'))
+          console.log('[smoke] captured out/smoke-palette.png')
+        }
       } catch (err) {
         rendererError ??= `capture failed: ${String(err)}`
       }
@@ -128,15 +193,17 @@ if (!gotLock) {
     app.setAppUserModelId('com.hhxpoint.algostudio')
     Menu.setApplicationMenu(null)
     registerWorkspaceIpc()
+    registerSessionIpc()
 
-    // 启动时预置工作区：冒烟测试用它注入 fixture，M1 的「恢复上次目录」也走这条路径
+    // 启动时预置工作区：冒烟测试用它注入 fixture，其余情况恢复上次目录
     const presetDir = process.env['ALGO_OPEN_DIR']
-    if (presetDir) {
+    const restoreDir = presetDir ?? (await readSession())?.root ?? null
+    if (restoreDir) {
       try {
-        await openWorkspace(presetDir)
-        console.log(`[workspace] 预设目录已打开: ${presetDir}`)
+        await openWorkspace(restoreDir)
+        console.log(`[workspace] 已打开目录: ${restoreDir}`)
       } catch (err) {
-        console.error(`[workspace] 预设目录打开失败: ${String(err)}`)
+        console.error(`[workspace] 目录打开失败: ${String(err)}`)
       }
     }
 

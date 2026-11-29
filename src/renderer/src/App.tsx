@@ -1,62 +1,51 @@
-import { useCallback, useEffect, useState } from 'react'
-import Editor, { type EditorFile } from './editor/Editor'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Editor from './editor/Editor'
 import FileTree from './components/FileTree'
+import Tabs from './components/Tabs'
+import Palette, { type PaletteItem } from './components/Palette'
+import { useActiveTab, useWorkspace } from './state/store'
 import { detectLanguage, LANGUAGE_LABEL } from './utils/language'
+import { basename } from './utils/path'
 import type { TreeNode } from './types'
 
+type PaletteMode = 'command' | 'file' | null
+
+function flattenFiles(nodes: TreeNode[], out: TreeNode[] = []): TreeNode[] {
+  for (const node of nodes) {
+    if (node.type === 'file') out.push(node)
+    else if (node.children) flattenFiles(node.children, out)
+  }
+  return out
+}
+
 export default function App() {
-  const [rootPath, setRootPath] = useState<string | null>(null)
-  const [rootName, setRootName] = useState<string | null>(null)
-  const [tree, setTree] = useState<TreeNode[]>([])
-  const [file, setFile] = useState<EditorFile | null>(null)
-  const [dirty, setDirty] = useState(false)
+  const root = useWorkspace((s) => s.root)
+  const rootName = useWorkspace((s) => s.rootName)
+  const tree = useWorkspace((s) => s.tree)
+  const tabs = useWorkspace((s) => s.tabs)
+  const activePath = useWorkspace((s) => s.activePath)
+  const restoreCursor = useWorkspace((s) => s.restoreCursor)
+  const setWorkspace = useWorkspace((s) => s.setWorkspace)
+  const openTab = useWorkspace((s) => s.openTab)
+  const closeTab = useWorkspace((s) => s.closeTab)
+  const closeAll = useWorkspace((s) => s.closeAll)
+  const activate = useWorkspace((s) => s.activate)
+  const updateContent = useWorkspace((s) => s.updateContent)
+  const markSaved = useWorkspace((s) => s.markSaved)
+  const setRestoreCursor = useWorkspace((s) => s.setRestoreCursor)
+  const consumeRestoreCursor = useWorkspace((s) => s.consumeRestoreCursor)
+
+  const active = useActiveTab()
+
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [palette, setPalette] = useState<PaletteMode>(null)
 
-  const openFolder = useCallback(async () => {
-    try {
-      const info = await window.api.openFolder()
-      if (!info) return
-      setRootPath(info.root)
-      setRootName(info.name)
-      setTree(info.tree)
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [])
+  const cursorRef = useRef(cursor)
+  cursorRef.current = cursor
 
-  const openFile = useCallback((node: TreeNode) => {
-    if (node.type !== 'file') return
-    window.api
-      .readFile(node.path)
-      .then((res) => {
-        setFile({ path: res.path, name: node.name, content: res.content })
-        setDirty(false)
-        setError(null)
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
-
-  const save = useCallback(async () => {
-    if (!file) return
-    try {
-      const res = await window.api.writeFile(file.path, file.content)
-      setDirty(false)
-      setToast(`已保存 · ${(res.bytes / 1024).toFixed(1)} KB`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [file])
-
-  const handleChange = useCallback(
-    (value: string) => {
-      setFile((prev) => (prev ? { ...prev, content: value } : prev))
-      setDirty(true)
-    },
-    []
-  )
+  const notify = useCallback((message: string) => setToast(message), [])
 
   useEffect(() => {
     if (!toast) return
@@ -64,41 +53,170 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [toast])
 
-  // 启动时若主进程已预置工作区（冒烟 fixture / 恢复上次目录），直接把树接上
+  const openFolder = useCallback(async () => {
+    try {
+      const info = await window.api.openFolder()
+      if (!info) return
+      closeAll()
+      setWorkspace(info.root, info.name, info.tree)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [closeAll, setWorkspace])
+
+  const openFile = useCallback(
+    async (node: TreeNode) => {
+      if (node.type !== 'file') return
+      const existing = useWorkspace.getState().tabs.find((t) => t.path === node.path)
+      if (existing) {
+        activate(node.path)
+        return
+      }
+      try {
+        const res = await window.api.readFile(node.path)
+        openTab(res.path, node.name, res.content)
+        setError(null)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [activate, openTab]
+  )
+
+  const save = useCallback(async () => {
+    const tab = useWorkspace.getState().tabs.find((t) => t.path === useWorkspace.getState().activePath)
+    if (!tab) return
+    try {
+      const res = await window.api.writeFile(tab.path, tab.content)
+      markSaved(tab.path)
+      notify(`已保存 · ${(res.bytes / 1024).toFixed(1)} KB`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [markSaved, notify])
+
+  const closeTabWithGuard = useCallback(
+    (path: string) => {
+      const tab = useWorkspace.getState().tabs.find((t) => t.path === path)
+      if (!tab) return
+      if (tab.content !== tab.saved && !window.confirm(`${tab.name} 有未保存的修改，仍要关闭？`)) return
+      closeTab(path)
+    },
+    [closeTab]
+  )
+
+  // 启动时恢复现场：主进程已按下 session.root 打开目录，这里把标签接回去
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const root = await window.api.getRoot()
-        if (!root || cancelled) return
-        const restored = await window.api.loadTree()
+        const currentRoot = await window.api.getRoot()
+        if (!currentRoot || cancelled) return
+        const restoredTree = await window.api.loadTree()
         if (cancelled) return
-        setRootPath(root)
-        setRootName(root.split(/[\\/]/).filter(Boolean).pop() ?? root)
-        setTree(restored)
+        setWorkspace(currentRoot, basename(currentRoot), restoredTree)
+
+        const session = await window.api.loadSession()
+        if (!session || session.root !== currentRoot) return
+        // 用户已经开始翻文件了就别再覆盖他的现场
+        if (useWorkspace.getState().tabs.length > 0) return
+        for (const path of session.tabs) {
+          if (cancelled) return
+          try {
+            const file = await window.api.readFile(path)
+            openTab(file.path, basename(file.path), file.content)
+          } catch {
+            // 文件被删/改名就跳过，不阻塞启动
+          }
+        }
+        if (session.active) activate(session.active)
+        if (session.cursor) setRestoreCursor(session.cursor)
       } catch {
-        // 恢复失败不影响正常启动，用户可以手动打开目录
+        // 恢复失败不影响正常启动
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [activate, openTab, setRestoreCursor, setWorkspace])
+
+  // 现场持久化：路径变了才写，打字不触发
+  const tabPathsKey = tabs.map((t) => t.path).join('|')
+  useEffect(() => {
+    if (!root) return
+    const timer = setTimeout(() => {
+      void window.api.saveSession({
+        version: 1,
+        root,
+        tabs: tabPathsKey ? tabPathsKey.split('|') : [],
+        active: activePath,
+        cursor: activePath ? { path: activePath, ...cursorRef.current } : null
+      })
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [root, tabPathsKey, activePath])
+
+  const files = useMemo(() => flattenFiles(tree), [tree])
+
+  const commands: PaletteItem[] = useMemo(
+    () => [
+      { id: 'open-folder', label: '打开目录…', hint: 'Ctrl+O', run: () => void openFolder() },
+      { id: 'save', label: '保存当前文件', hint: 'Ctrl+S', run: () => void save() },
+      {
+        id: 'close-tab',
+        label: '关闭当前标签',
+        hint: 'Ctrl+W',
+        run: () => activePath && closeTabWithGuard(activePath)
+      },
+      { id: 'close-all', label: '关闭全部标签', run: () => closeAll() },
+      {
+        id: 'quick-open',
+        label: '快速打开文件…',
+        hint: 'Ctrl+P',
+        run: () => setPalette('file')
+      }
+    ],
+    [activePath, closeAll, closeTabWithGuard, openFolder, save]
+  )
+
+  const fileItems: PaletteItem[] = useMemo(
+    () =>
+      files.map((f) => ({
+        id: f.path,
+        label: f.name,
+        hint: root ? f.path.slice(root.length + 1) : f.path,
+        run: () => void openFile(f)
+      })),
+    [files, openFile, root]
+  )
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key.toLowerCase() === 'o') {
+      if (!mod) return
+      const key = e.key.toLowerCase()
+      if (key === 'o') {
         e.preventDefault()
         void openFolder()
+      } else if (key === 'p' && e.shiftKey) {
+        e.preventDefault()
+        setPalette('command')
+      } else if (key === 'p') {
+        e.preventDefault()
+        setPalette('file')
+      } else if (key === 'w') {
+        e.preventDefault()
+        if (activePath) closeTabWithGuard(activePath)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openFolder])
+  }, [activePath, closeTabWithGuard, openFolder])
 
-  const language = file ? LANGUAGE_LABEL[detectLanguage(file.path)] ?? '纯文本' : ''
-  const relPath = file && rootPath ? file.path.slice(rootPath.length + 1) : ''
+  const language = active ? LANGUAGE_LABEL[detectLanguage(active.path)] ?? '纯文本' : ''
+  const relPath = active && root ? active.path.slice(root.length + 1) : ''
+  const dirty = active ? active.content !== active.saved : false
 
   return (
     <div className="app">
@@ -107,7 +225,7 @@ export default function App() {
           Algo<span>Studio</span>
         </div>
         <div className="titlebar-file">
-          {file ? file.name : ''}
+          {active ? active.name : ''}
           {dirty ? <span className="dot">●</span> : null}
         </div>
       </header>
@@ -115,7 +233,7 @@ export default function App() {
       <div className="body">
         <aside className="sidebar">
           <div className="sidebar-head">
-            <span className="sidebar-title" title={rootPath ?? ''}>
+            <span className="sidebar-title" title={root ?? ''}>
               {rootName ?? '未打开目录'}
             </span>
             <button className="ghost-btn" onClick={() => void openFolder()} title="Ctrl+O">
@@ -123,12 +241,7 @@ export default function App() {
             </button>
           </div>
           {tree.length > 0 ? (
-            <FileTree
-              tree={tree}
-              rootName={rootName ?? ''}
-              currentPath={file?.path ?? null}
-              onOpen={openFile}
-            />
+            <FileTree tree={tree} rootName={rootName ?? ''} currentPath={activePath} onOpen={openFile} />
           ) : (
             <div className="sidebar-empty">
               <p>还没有打开目录</p>
@@ -140,18 +253,30 @@ export default function App() {
         </aside>
 
         <main className="main">
+          <Tabs
+            tabs={tabs}
+            activePath={activePath}
+            onActivate={activate}
+            onClose={closeTabWithGuard}
+          />
           <Editor
-            file={file}
-            onChange={handleChange}
+            tabs={tabs}
+            tab={active}
+            restoreCursor={restoreCursor}
+            onChange={(value) => active && updateContent(active.path, value)}
             onSave={() => void save()}
             onCursor={setCursor}
+            onCursorRestored={consumeRestoreCursor}
           />
         </main>
       </div>
 
       <footer className="statusbar">
-        <span className="status-path">{error ? <span className="status-error">{error}</span> : relPath || '就绪'}</span>
+        <span className="status-path">
+          {error ? <span className="status-error">{error}</span> : relPath || '就绪'}
+        </span>
         <span className="status-right">
+          <span>{tabs.length} 个标签</span>
           <span>{language}</span>
           <span>
             Ln {cursor.line}, Col {cursor.column}
@@ -159,6 +284,20 @@ export default function App() {
           <span>UTF-8</span>
         </span>
       </footer>
+
+      <Palette
+        open={palette === 'command'}
+        placeholder="输入命令…"
+        items={commands}
+        onClose={() => setPalette(null)}
+      />
+      <Palette
+        open={palette === 'file'}
+        placeholder="按文件名搜索…"
+        items={fileItems}
+        emptyText={tree.length ? '没有匹配的文件' : '先打开一个目录'}
+        onClose={() => setPalette(null)}
+      />
 
       {toast ? <div className="toast">{toast}</div> : null}
     </div>

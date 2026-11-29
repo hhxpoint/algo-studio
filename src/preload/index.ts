@@ -7,7 +7,9 @@ const api = {
   readFile: (target: string) => ipcRenderer.invoke('workspace:read', target),
   writeFile: (target: string, content: string) =>
     ipcRenderer.invoke('workspace:write', target, content),
-  getRoot: () => ipcRenderer.invoke('workspace:root')
+  getRoot: () => ipcRenderer.invoke('workspace:root'),
+  loadSession: () => ipcRenderer.invoke('session:load'),
+  saveSession: (data: unknown) => ipcRenderer.invoke('session:save', data)
 }
 
 contextBridge.exposeInMainWorld('api', api)

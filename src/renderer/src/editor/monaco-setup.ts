@@ -39,6 +39,13 @@ monaco.editor.defineTheme('algo-dark', {
     'editorWidget.background': '#1b1e25',
     'editorWidget.border': '#2b303a',
     'editorGutter.background': '#16181d',
+    // 不显式给 minimap 底色时，它会画出一块惨白的方块
+    'minimap.background': '#16181d',
+    'minimapSlider.background': '#2c313b66',
+    'minimapSlider.hoverBackground': '#3a415066',
+    // vs-dark 默认匹配括号是墨绿底，在这个主题里显得脏
+    'editorBracketMatch.background': '#7aa2f71f',
+    'editorBracketMatch.border': '#7aa2f766',
     'scrollbarSlider.background': '#2c313b80',
     'scrollbarSlider.hoverBackground': '#3a415080'
   }

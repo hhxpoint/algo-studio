@@ -6,9 +6,16 @@
 ![status](https://img.shields.io/badge/status-M0%20%E9%AA%A8%E6%9E%B6-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-![Algo Studio M0 界面](docs/screenshot-m0.png)
+![Algo Studio M1 界面](docs/screenshot-m1.png)
 
-> 状态：**M0 骨架已跑通**（开目录 → 文件树 → 编辑 → 保存），并通过冒烟测试。当前界面是毛坯，M1 起开始打磨手感。
+<details>
+<summary>命令面板（Ctrl+Shift+P）</summary>
+
+![命令面板](docs/screenshot-palette.png)
+
+</details>
+
+> 状态：**M1 进行中**。已完成多标签、命令面板、快速打开、现场恢复；编译运行（M2）还没接。
 
 ## 它要解决什么
 
@@ -48,10 +55,11 @@ Algo Studio 把这一串收进一个窗口：
 ```bash
 npm install
 npm run dev        # 开发模式（HMR）
-npm run verify     # 类型检查 + 构建 + 冒烟截图，提交前跑这个
+npm test           # 单元测试（标签状态机、模糊搜索）
+npm run verify     # 类型检查 + 单测 + 构建 + 冒烟截图，提交前跑这个
 ```
 
-`npm run verify` 会真正启动一次构建产物、截一张图到 `out/smoke.png`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
+`npm run verify` 会真正启动一次构建产物、截两张图到 `out/`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
 
 国内网络可以给 Electron 二进制加个镜像（写进你自己的 `.npmrc`，不要提交）：
 
@@ -62,7 +70,7 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## 路线图
 
 - [x] **M0 骨架** —— 开窗、开目录、文件树、编辑、保存、路径越界校验、冒烟测试、CI
-- [ ] **M1 编辑体验** —— 多标签、命令面板、搜索替换、快捷键、会话恢复、中文输入法验收
+- [x] **M1 编辑体验（进行中）** —— 多标签 / 命令面板 / 快速打开 / 现场恢复 / 单测已通；搜索替换走 Monaco 内建 `Ctrl+F`；中文输入法待实机确认
 - [ ] **M2 编译运行** —— 工具链探测、编译任务、样例测试、结果 diff
 - [ ] **M3 题库** —— 力扣搜索 / 拉题 / 一键建文件；洛谷（降级兜底）
 - [ ] **M4 同步** —— 定时 commit / push、冲突与离线处理

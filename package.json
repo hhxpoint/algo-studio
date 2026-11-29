@@ -32,7 +32,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "npm run build && node scripts/smoke.mjs"
+    "verify": "npm run typecheck && npm run test && npm run build && node scripts/smoke.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "dompurify": "^3.5.0",
@@ -50,6 +51,7 @@
     "electron": "^41.7.1",
     "electron-vite": "^3.1.0",
     "typescript": "^7.0.2",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   }
 }
