@@ -119,3 +119,15 @@
 - 尚未完成：SignPath 账号/申请/项目与 secret 需要账号所有者操作；项目 0 star，
   SignPath 对可执行程序有“可验证项目信誉”要求，存在被拒风险；备选 Certum €49/年。
 - 签名后的 `latest.yml` 必须由签名文件重新计算；签名 Release 不再使用旧 blockmap。
+
+## 2026-12-02 · SignPath Foundation 申请已提交
+
+- 在 Edge InPrivate 窗口完成 <https://signpath.org/apply> 表单（普通窗口被 AdGuard 拦截）。
+- 项目信息：Algo Studio / https://github.com/hhxpoint/algo-studio / MIT / Individual maintainer(s) /
+  GitHub Actions / Developer Tools；下载页与隐私页均指向仓库。
+- 联系人：黄瀚轩，联系邮箱按要求填写，**不写入仓库**。
+- 页面返回：`Form submitted. Thank you, we'll be in touch soon.`
+- 状态：等待 SignPath Foundation 人工审核。项目创建于 2026-11-29、0 star，
+  对可执行程序的“可验证信誉”要求仍可能导致被拒；备选 Certum €49/年。
+- 审核通过后：创建 Project、上传 artifact configuration、建 release-signing 策略、
+  创建 CI user/API token、配置 GitHub variables/secrets，然后发 v0.2.1 签名版。

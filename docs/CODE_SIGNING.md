@@ -1,11 +1,11 @@
 # 代码签名（SignPath Foundation）
 
-> 作者：黄瀚轩（GitHub `hhxpoint`）| v0.2.0 仍未签名；从通过审核后的版本开始签名。
+> 作者：黄瀚轩（GitHub `hhxpoint`）| v0.2.0 仍未签名；SignPath 申请已于 2026-12-02 提交，等待审核。
 
 ## 当前状态
 
 - v0.2.0 及之前：没有代码签名，SmartScreen 会显示「未知发布者」。
-- 计划：申请 [SignPath Foundation](https://signpath.org/) 的免费开源签名。
+- 2026-12-02 已提交 [SignPath Foundation](https://signpath.org/) 免费开源签名申请，等待人工审核。
   证书签发给 SignPath Foundation，用户看到的发布者是 `SignPath Foundation`，
   而不是 `hhxpoint` / 黄瀚轩。这是免费路线的取舍。
 - 如果 SignPath 因项目信誉不足拒绝，备选是 Certum Open Source 云签名（约 €49/年，
