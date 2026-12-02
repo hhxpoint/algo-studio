@@ -115,10 +115,6 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 
 题面来自各平台**公开可访问**的页面与接口，仅供个人学习使用，低频访问、不做批量抓取。接口随时可能变更或失效，产品对每一种失效都保留"手动粘贴题面"的兜底路径。相关权利归各平台所有。
 
-## License
-
-[MIT](LICENSE)
-
 <!-- project-chart:start -->
 
 ## Project Composition
@@ -127,3 +123,8 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 
 <sub>71 files by type · snapshot 2026-12-02</sub>
 <!-- project-chart:end -->
+
+## License
+
+[MIT](LICENSE)
+
