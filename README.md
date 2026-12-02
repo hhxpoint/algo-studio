@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-M0%20%E9%AA%A8%E6%9E%B6-2f6feb)
+![status](https://img.shields.io/badge/status-v0.2.0-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -29,7 +29,15 @@
 
 </details>
 
-> 状态：**v0.1.0 已发布**。题面 → 编辑 → 编译运行 → 同步 GitHub 全链路打通；语言服务（clangd/pyright）与自动更新还没做。
+<details>
+<summary>语言服务（clangd）</summary>
+
+![语言服务](docs/screenshot-lsp.png)
+
+</details>
+
+> 状态：**v0.2.0 已发布**。在 v0.1.0 的题面 → 编辑 → 编译运行 → 同步 GitHub 之上，
+> 接入了 clangd / pyright 语言服务、中文输入法 textarea 路径和自动更新。
 
 ## 它要解决什么
 
@@ -40,7 +48,7 @@ Algo Studio 把这一串收进一个窗口：
 - 左边题库，中间题面，右边代码，编译结果和样例对比在同屏
 - 每题一个目录，题面、代码、元信息、通过状态一起落盘
 - 后台定时 commit + push 到你的 GitHub，换台电脑接着刷
-- **不依赖任何自建服务器**：只有拉题面、同步 GitHub、按需下载语言服务时才联网
+- **不依赖任何自建服务器**：只有拉题面、同步 GitHub 时才联网；语言服务由本机安装的 clangd / pyright 提供
 
 ## 设计原则
 
@@ -58,20 +66,34 @@ Algo Studio 把这一串收进一个窗口：
 | UI | React 19 + TypeScript + Vite（electron-vite） | |
 | 编辑器 | Monaco Editor（本地打包，禁 CDN） | VSCode 的编辑器内核 |
 | 编译执行 | `child_process` + 进程树强杀 + 超时 / 内存上限 | 防误伤足够，不需要内核级沙箱 |
-| Git | isomorphic-git（规划中） | 纯 JS，用户无需安装 git |
+| Git | GitHub REST API（不用本地 git） | 国内网络下比 git 协议更稳，也不需要用户装 git |
 | 凭据 | Electron `safeStorage`（Windows DPAPI） | token 不落明文 |
-| 语言服务 | vscode-languageclient + clangd / pyright（M5） | |
+| 语言服务 | 自研 LSP 客户端（JSON-RPC over stdio）+ clangd / pyright | 不绑定 monaco-languageclient 版本，按需启动 |
+| 更新 | electron-updater（GitHub Releases） | 检查和下载都由用户确认，不静默占带宽 |
 
 ## 安装
 
 从 [Releases](https://github.com/hhxpoint/algo-studio/releases) 下载：
 
-- `Algo.Studio-0.1.0-x64.exe` —— 安装版（可选目录、建快捷方式）
-- `Algo.Studio-0.1.0-portable.exe` —— 免安装版，拷走就能用
+- `Algo-Studio-0.2.0-x64.exe` —— 安装版（可选目录、建快捷方式）
+- `Algo-Studio-0.2.0-portable.exe` —— 免安装版，拷走就能用
 
+> 自动更新从 v0.2.0 开始启用；v0.1.0 用户需要手动安装这一次。
 > 目前没有代码签名证书，Windows 首次运行会弹 SmartScreen「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
 
 打包细节见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+## 语言服务
+
+C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地语言服务器：
+
+- **C++**：装 [clangd](https://clangd.llvm.org/installation)（LLVM、Visual Studio 或 CLion 都自带）；
+  clangd 需要 `g++` 才能拿到标准库头文件路径，应用会为工作区生成临时编译数据库。
+- **Python**：`npm i -g pyright` 或 `pip install pyright`。
+
+应用会依次从「语言服务面板里的路径 → 环境变量 → PATH → 常见安装位置」查找，
+找不到时在状态栏 LSP 面板里可以直接指定可执行文件。语言服务器是本机进程，
+不经过任何服务器；定义跳转会过滤工作区外的系统头文件。实现细节见 [docs/LSP.md](docs/LSP.md)。
 
 ## 开发
 
@@ -93,7 +115,14 @@ $env:ALGO_LIVE_OJ='1'; npx vitest run src/main/core/oj/live.test.ts
 ALGO_LIVE_OJ=1 npx vitest run src/main/core/oj/live.test.ts
 ```
 
-`npm run verify` 会真正启动一次构建产物、截两张图到 `out/`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
+要验真实语言服务（需要本机装好 clangd / pyright）：
+
+```bash
+ALGO_LIVE_LSP=1 ALGO_CLANGD_PATH="C:/path/to/clangd.exe" npx vitest run src/main/core/lsp/live.test.ts
+ALGO_LIVE_LSP=1 ALGO_PYRIGHT_PATH="C:/path/to/pyright-langserver.cmd" npx vitest run src/main/core/lsp/live-python.test.ts
+```
+
+`npm run verify` 会真正启动一次构建产物、截多张图到 `out/`，**渲染进程只要抛一个 console.error 就算失败**。这样"能构建"和"能打开"不再混淆。
 
 国内网络可以给 Electron 二进制加个镜像（写进你自己的 `.npmrc`，不要提交）：
 
@@ -104,12 +133,21 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## 路线图
 
 - [x] **M0 骨架** —— 开窗、开目录、文件树、编辑、保存、路径越界校验、冒烟测试、CI
-- [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；中文输入法待实机确认
+- [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；组合输入已自动化验收，候选框位置仍需实机看一眼
 - [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
 - [x] **M3 题库** —— 力扣搜题 / 题面 / 样例 / 代码骨架；洛谷按题号拉题（`lentille-context` 解析）；一键生成题解目录
 - [x] **M4 同步** —— GitHub REST API 建 commit（不走 git 协议）、按 blob 哈希增量、增删改都已验、定时器 + 状态栏
-- [x] **M5 语言智能** —— 竞赛片段补全（快读/并查集/二分/图遍历）；clangd / pyright 外挂语言服务留作后续
-- [x] **M6 分发** —— electron-builder 出 NSIS 安装包 + 免安装版，已挂 GitHub Release；自动更新未接
+- [x] **M5 语言智能** —— 竞赛片段补全 + clangd / pyright（补全、悬停、诊断、F12 / Ctrl+Click 跳转）
+- [x] **M6 分发** —— electron-builder 出 NSIS 安装包 + 免安装版；electron-updater 自动检查/下载/安装
+
+## 已知限制
+
+- 当前只出 Windows x64，安装包没有代码签名。
+- 自动更新只对安装版启用；免安装版请下载新版本覆盖。
+- 语言服务需要本机装 clangd / pyright；clangd 需要 g++ 才能补全标准库。
+- 运行面板是样例判题，不是交互式终端；需要边跑边输入的程序暂不支持。
+- 中文输入法的组合输入已有自动化回归，候选框在系统输入法下的实际位置仍需实机确认。
+- 新建 C++ 文件后如果补全不完整，在 LSP 面板点一次「重启服务」。
 
 ## 关于题库接口
 

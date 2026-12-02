@@ -20,6 +20,35 @@ const api = {
   syncSave: (patch: unknown) => ipcRenderer.invoke('sync:save', patch),
   syncNow: () => ipcRenderer.invoke('sync:now'),
   syncTest: (patch: unknown) => ipcRenderer.invoke('sync:test', patch),
+  lspStatus: (force?: boolean) => ipcRenderer.invoke('lsp:status', force),
+  lspSync: (req: unknown) => ipcRenderer.invoke('lsp:sync', req),
+  lspComplete: (req: unknown) => ipcRenderer.invoke('lsp:complete', req),
+  lspHover: (req: unknown) => ipcRenderer.invoke('lsp:hover', req),
+  lspDefinition: (req: unknown) => ipcRenderer.invoke('lsp:definition', req),
+  lspSettings: () => ipcRenderer.invoke('lsp:settings'),
+  lspSave: (patch: unknown) => ipcRenderer.invoke('lsp:save', patch),
+  lspRestart: (language?: string) => ipcRenderer.invoke('lsp:restart', language),
+  lspPick: () => ipcRenderer.invoke('lsp:pick'),
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: (handler: (status: unknown) => void) => {
+    const listener = (_event: unknown, status: unknown): void => handler(status)
+    ipcRenderer.on('update:status', listener)
+    return () => ipcRenderer.removeListener('update:status', listener)
+  },
+  onLspStatus: (handler: (statuses: unknown) => void) => {
+    const listener = (_event: unknown, statuses: unknown): void => handler(statuses)
+    ipcRenderer.on('lsp:status', listener)
+    return () => ipcRenderer.removeListener('lsp:status', listener)
+  },
+  onLspDiagnostics: (handler: (payload: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown): void => handler(payload)
+    ipcRenderer.on('lsp:diagnostics', listener)
+    return () => ipcRenderer.removeListener('lsp:diagnostics', listener)
+  },
+  smokeMode: process.env['ALGO_SMOKE'] === '1',
   onSyncStatus: (handler: (status: unknown) => void) => {
     const listener = (_event: unknown, status: unknown): void => handler(status)
     ipcRenderer.on('sync:status', listener)

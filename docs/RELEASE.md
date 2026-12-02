@@ -2,14 +2,20 @@
 
 ## 产物
 
-`npm run dist` 会产出两种东西，都落在 `release/`：
+`npm run dist` 会产出安装包与更新元数据，都落在 `release/`：
 
 | 文件 | 用途 |
 |---|---|
 | `Algo Studio-<版本>-x64.exe` | NSIS 安装包，可选安装目录、建桌面快捷方式 |
 | `Algo Studio-<版本>-portable.exe` | 免安装版，拷走就能用 |
+| `latest.yml` | electron-updater 的版本元数据，**必须上传到 Release** |
+| `Algo Studio-<版本>-x64.exe.blockmap` | 增量更新用；缺了只能全量下载 |
 
-`npm run dist:dir` 只产出 `release/win-unpacked/`，用来快速验证打包结果，不发版。
+`npm run dist:dir` 只产出 `release/win-unpacked/`，**不会生成 `app-update.yml` / `latest.yml`**；
+要验证自动更新必须用完整的 `npm run dist`。
+
+> 教训：v0.1.0 的 Release 没上传 `latest.yml`，electron-updater 检查时直接 404。
+> 从 v0.2.0 起，`latest.yml` 与安装器、blockmap 一样是发版必需项。
 
 ## 本地打包
 
@@ -35,14 +41,28 @@ npm run dist
 
 ```bash
 # 1. 改版本号（package.json 的 version）
-# 2. 打包
+# 2. 打包（必须完整 dist，才能生成 app-update.yml / latest.yml）
 npm run dist
 # 3. 打 tag 并推
-git tag v0.1.0 && git push origin v0.1.0
-# 4. 建 Release 并挂上两个 exe
-gh release create v0.1.0 "release/Algo Studio-0.1.0-x64.exe" "release/Algo Studio-0.1.0-portable.exe" \
-  --title "v0.1.0" --notes-file docs/releases/v0.1.0.md
+git tag v0.2.0 && git push origin v0.2.0
+# 4. 建 Release，四个产物都要挂
+gh release create v0.2.0 \
+  "release/Algo-Studio-0.2.0-x64.exe" \
+  "release/Algo-Studio-0.2.0-portable.exe" \
+  "release/latest.yml" \
+  "release/Algo-Studio-0.2.0-x64.exe.blockmap" \
+  --title "v0.2.0" --notes-file docs/releases/v0.2.0.md
 ```
+
+## 自动更新
+
+- 更新源：GitHub Releases（`package.json` 的 `build.publish`），应用内只检查、提示，
+  **下载和安装都需要用户点确认**。免安装版不启用自动更新。
+- 流程：启动 8 秒后检查（仅安装版）→ 发现新版本 → 用户点「下载更新」→ 下载完成 →
+  「重启并安装」。开发环境可用状态栏「检查更新…」手动触发。
+- 安装包没有代码签名，自动更新下载的安装器仍可能触发 SmartScreen；需要用户手动放行。
+- 端到端验证：装 v0.2.0 之前的版本，发布 v0.2.0 后启动应用，确认能检查、下载、重启安装。
+  在完成这一步之前，只能证明状态机与打包配置正确，不能宣称线上自动更新已验证。
 
 ## 关于签名
 
@@ -54,4 +74,4 @@ gh release create v0.1.0 "release/Algo Studio-0.1.0-x64.exe" "release/Algo Studi
 
 - 只出 x64；arm64 需要另一次 `--arm64` 构建
 - 安装包 ~120MB，主要是 Chromium 本体
-- 自动更新（`electron-updater`）还没接；现在靠手动下载新版本覆盖
+- 自动更新已经接入，但「旧版本升级到新版本」要等 v0.2.0 发布后才能端到端验证

@@ -6,11 +6,17 @@ import Palette, { type PaletteItem } from './components/Palette'
 import RunPanel from './components/RunPanel'
 import ProblemPanel from './components/ProblemPanel'
 import SyncPanel from './components/SyncPanel'
+import LspPanel from './components/LspPanel'
+import UpdatePanel from './components/UpdatePanel'
 import { useActiveTab, useWorkspace } from './state/store'
 import { useRun } from './state/runStore'
 import { useSync } from './state/syncStore'
+import { useLsp } from './state/lspStore'
+import { useUpdate } from './state/updateStore'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
 import { basename } from './utils/path'
+import type { LspLocation, LspStatus } from '../../shared/lsp'
+import type { UpdateStatus } from '../../shared/update'
 import type { TreeNode } from './types'
 
 type PaletteMode = 'command' | 'file' | null
@@ -65,6 +71,18 @@ export default function App() {
   const setSyncOpen = useSync((s) => s.setOpen)
   const initSync = useSync((s) => s.init)
 
+  const lspStatuses: LspStatus[] = useLsp((s) => s.statuses)
+  const lspOpen = useLsp((s) => s.open)
+  const setLspOpen = useLsp((s) => s.setOpen)
+  const initLsp = useLsp((s) => s.init)
+  const restartLsp = useLsp((s) => s.restart)
+
+  const updateStatus: UpdateStatus | null = useUpdate((s) => s.status)
+  const updateOpen = useUpdate((s) => s.open)
+  const setUpdateOpen = useUpdate((s) => s.setOpen)
+  const initUpdate = useUpdate((s) => s.init)
+  const checkUpdate = useUpdate((s) => s.check)
+
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
 
@@ -113,11 +131,30 @@ export default function App() {
     try {
       const res = await window.api.writeFile(tab.path, tab.content)
       markSaved(tab.path)
+      void window.api.lspSync({ file: tab.path, content: tab.content }).catch(() => {})
       notify(`已保存 · ${(res.bytes / 1024).toFixed(1)} KB`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }, [markSaved, notify])
+
+  const openLocation = useCallback(
+    async (location: LspLocation) => {
+      const state = useWorkspace.getState()
+      if (!state.tabs.some((tab) => tab.path === location.file)) {
+        try {
+          const file = await window.api.readFile(location.file)
+          openTab(file.path, basename(file.path), file.content)
+        } catch (e) {
+          setError(`无法打开定义所在文件：${e instanceof Error ? e.message : String(e)}`)
+          return
+        }
+      }
+      activate(location.file)
+      setRestoreCursor({ path: location.file, line: location.line, column: location.column })
+    },
+    [activate, openTab, setRestoreCursor]
+  )
 
   const closeTabWithGuard = useCallback(
     (path: string) => {
@@ -181,6 +218,14 @@ export default function App() {
   useEffect(() => {
     void initSync()
   }, [initSync])
+
+  useEffect(() => {
+    void initLsp()
+  }, [initLsp])
+
+  useEffect(() => {
+    void initUpdate()
+  }, [initUpdate])
 
   useEffect(() => {
     let cancelled = false
@@ -250,6 +295,31 @@ export default function App() {
 
   const files = useMemo(() => flattenFiles(tree), [tree])
 
+  const lspError = lspStatuses.some((status) => status.state === 'error')
+  const lspBusy = lspStatuses.some(
+    (status) => status.state === 'starting' || status.state === 'indexing'
+  )
+  const lspReady = lspStatuses.some((status) => status.state === 'ready')
+  const lspState = lspError ? 'error' : lspBusy ? 'indexing' : lspReady ? 'ready' : 'unavailable'
+  const lspTitle = lspStatuses.length
+    ? lspStatuses.map((status) => `${status.label}: ${status.message}`).join('；')
+    : '语言服务未检测'
+
+  const updateState = updateStatus?.state ?? 'idle'
+  const showUpdateBadge = updateState !== 'idle' && updateState !== 'disabled'
+  const updateLabel =
+    updateState === 'available'
+      ? `更新 v${updateStatus?.version ?? ''}`
+      : updateState === 'downloading'
+        ? `更新 ${updateStatus?.percent ?? 0}%`
+        : updateState === 'downloaded'
+          ? '待安装'
+          : updateState === 'checking'
+            ? '检查中'
+            : updateState === 'error'
+              ? '更新失败'
+              : ''
+
   const commands: PaletteItem[] = useMemo(
     () => [
       { id: 'open-folder', label: '打开目录…', hint: 'Ctrl+O', run: () => void openFolder() },
@@ -272,9 +342,31 @@ export default function App() {
         label: '快速打开文件…',
         hint: 'Ctrl+P',
         run: () => setPalette('file')
+      },
+      { id: 'lsp-panel', label: '语言服务设置…', run: () => setLspOpen(true) },
+      { id: 'lsp-restart', label: '重启语言服务', run: () => void restartLsp() },
+      {
+        id: 'update-check',
+        label: '检查更新…',
+        run: () => {
+          void checkUpdate()
+          setUpdateOpen(true)
+        }
       }
     ],
-    [activePath, closeAll, closeTabWithGuard, openFolder, runActive, runOpen, save]
+    [
+      activePath,
+      checkUpdate,
+      closeAll,
+      closeTabWithGuard,
+      openFolder,
+      restartLsp,
+      runActive,
+      runOpen,
+      save,
+      setLspOpen,
+      setUpdateOpen
+    ]
   )
 
   const fileItems: PaletteItem[] = useMemo(
@@ -397,6 +489,8 @@ export default function App() {
             onSave={() => void save()}
             onCursor={setCursor}
             onCursorRestored={consumeRestoreCursor}
+            onOpenLocation={(location) => void openLocation(location)}
+            onMessage={notify}
           />
           <RunPanel canRun={canRun} disabledReason={disabledReason} onRun={() => void runActive()} />
         </main>
@@ -407,6 +501,24 @@ export default function App() {
           {error ? <span className="status-error">{error}</span> : relPath || '就绪'}
         </span>
         <span className="status-right">
+          {showUpdateBadge && (
+            <button
+              className={`sync-badge update-badge is-${updateState}`}
+              title={updateStatus?.message ?? '更新'}
+              onClick={() => setUpdateOpen(true)}
+              data-testid="update-badge"
+            >
+              {updateLabel}
+            </button>
+          )}
+          <button
+            className={`sync-badge lsp-badge is-${lspState}`}
+            title={lspTitle}
+            onClick={() => setLspOpen(true)}
+            data-testid="lsp-badge"
+          >
+            LSP
+          </button>
           <button
             className={`sync-badge is-${syncStatus?.state ?? 'disabled'}`}
             title={syncStatus?.message ?? '同步未配置'}
@@ -425,6 +537,8 @@ export default function App() {
       </footer>
 
       {syncOpen && <SyncPanel onClose={() => setSyncOpen(false)} />}
+      {lspOpen && <LspPanel onClose={() => setLspOpen(false)} />}
+      {updateOpen && <UpdatePanel onClose={() => setUpdateOpen(false)} />}
 
       <Palette
         open={palette === 'command'}

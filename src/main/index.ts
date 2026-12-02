@@ -6,6 +6,8 @@ import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
 import { registerSyncIpc } from './ipc/sync'
+import { registerLspIpc, disposeLsp } from './ipc/lsp'
+import { registerUpdateIpc } from './ipc/update'
 import { loadSettings, startScheduler } from './core/sync/service'
 
 const isDev = !app.isPackaged
@@ -73,11 +75,22 @@ async function captureToFile(
   },
   target: string
 ): Promise<void> {
+  const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+    Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(label)), ms)
+        timer.unref?.()
+      })
+    ])
+
   try {
     wc.debugger.attach('1.3')
-    const result = (await wc.debugger.sendCommand('Page.captureScreenshot', {
-      format: 'png'
-    })) as { data: string }
+    const result = (await withTimeout(
+      wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }) as Promise<{ data: string }>,
+      15_000,
+      'CDP screenshot 超过 15s'
+    )) as { data: string }
     await writeFile(target, Buffer.from(result.data, 'base64'))
     return
   } catch (err) {
@@ -89,7 +102,7 @@ async function captureToFile(
       // 本来就没挂上，忽略
     }
   }
-  const image = await wc.capturePage()
+  const image = await withTimeout(wc.capturePage(), 15_000, 'capturePage 超过 15s')
   await writeFile(target, image.toPNG())
 }
 
@@ -151,6 +164,22 @@ function runSmokeTest(win: BrowserWindow): void {
             await new Promise((r) => setTimeout(r, 700))
           }
         }
+        const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+        const ensureFile = async (suffix: string): Promise<string> => {
+          const clicked = await wc.executeJavaScript(`(() => {
+            const el = [...document.querySelectorAll('[data-type="file"]')]
+              .find((e) => ((e.getAttribute('data-path') || '').toLowerCase()).endsWith(${JSON.stringify(suffix.toLowerCase())}))
+            if (!el) return false
+            el.click()
+            return true
+          })()`)
+          console.log(`[smoke] 打开 ${suffix}: ${clicked}`)
+          await sleep(800)
+          return (await wc.executeJavaScript(
+            `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? ''`
+          )) as string
+        }
+
         // 诊断用：把任意表达式丢进渲染进程跑一遍并打日志
         const evalCode = process.env['ALGO_SMOKE_EVAL']
         if (evalCode) {
@@ -162,9 +191,95 @@ function runSmokeTest(win: BrowserWindow): void {
         )
         console.log(`[smoke] 标签数: ${tabCount}`)
 
+        // 基础现场截图先落盘：后面的 LSP / IME 步骤会改变编辑器状态，
+        // 这里保证 smoke.png 始终是“打开文件后的稳定画面”。
         await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke.png'))
         console.log('[smoke] captured out/smoke.png')
 
+        // 语言服务：假服务器走真实 IPC 和 Monaco 提供器，验证补全 / 悬停 / 跳转 / 状态面板
+        if (process.env['ALGO_SMOKE_LSP'] === '1') {
+          const file = await ensureFile('completion.cpp')
+          type SmokeStatus = { language: string; state: string; message: string; command?: string | null }
+          let statuses: SmokeStatus[] = []
+          for (let i = 0; i < 50; i++) {
+            statuses = (await wc.executeJavaScript('window.api.lspStatus()')) as SmokeStatus[]
+            if (statuses.some((s) => s.language === 'cpp' && s.state === 'ready')) break
+            await sleep(200)
+          }
+          console.log(`[smoke] LSP 状态: ${JSON.stringify(statuses)}`)
+          if (!statuses.some((s) => s.language === 'cpp' && s.state === 'ready')) {
+            rendererError ??= 'LSP 未就绪'
+          }
+
+          const content = (await wc.executeJavaScript('window.__algoEditorText ?? ""')) as string
+          if (!file || !content) {
+            rendererError ??= 'LSP 目标文件没有打开'
+          } else {
+            const req = { file, content, line: 5, column: 9 }
+            const items = (await wc.executeJavaScript(
+              `window.api.lspComplete(${JSON.stringify(req)})`
+            )) as Array<{ label?: string }>
+            const labels = items.map((item) => String(item.label ?? ''))
+            console.log(`[smoke] LSP 补全: ${labels.join(', ')}`)
+            if (!labels.some((label) => label.includes('push_back'))) {
+              rendererError ??= 'LSP 补全没有 push_back'
+            }
+
+            const hover = (await wc.executeJavaScript(
+              `window.api.lspHover(${JSON.stringify({ ...req, line: 4, column: 17 })})`
+            )) as { contents?: string } | null
+            console.log(`[smoke] LSP 悬停: ${hover?.contents ? 'ok' : '空'}`)
+            if (!hover?.contents) rendererError ??= 'LSP 悬停为空'
+
+            const defs = (await wc.executeJavaScript(
+              `window.api.lspDefinition(${JSON.stringify({ ...req, line: 5, column: 5 })})`
+            )) as Array<{ file?: string; line?: number; column?: number }>
+            console.log(`[smoke] LSP 跳转: ${JSON.stringify(defs)}`)
+            if (defs.length === 0) rendererError ??= 'LSP 定义跳转为空'
+
+            // F12 走自定义跳转（会真的打开目标文件）；真实 clangd 的目标可能在同一文件，
+            // 只在假服务器（固定返回 other.cpp）时断言标签切换。
+            if (process.env['ALGO_LSP_FAKE_SERVER']) {
+              await wc.executeJavaScript(
+                `window.__algoSetCursor?.(5, 5); document.querySelector('.monaco-editor textarea')?.focus(); true`
+              )
+              await sleep(150)
+              await wc.executeJavaScript(`(() => {
+                const ta = document.querySelector('.monaco-editor textarea')
+                ta?.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: 'F12', code: 'F12', keyCode: 123, which: 123, bubbles: true, cancelable: true
+                }))
+                return true
+              })()`)
+              let jumped = ''
+              for (let i = 0; i < 20; i++) {
+                await sleep(150)
+                jumped = (await wc.executeJavaScript(
+                  `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? ''`
+                )) as string
+                if (jumped.toLowerCase().endsWith('other.cpp')) break
+              }
+              console.log(`[smoke] LSP F12 跳转: ${jumped}`)
+              if (!jumped.toLowerCase().endsWith('other.cpp')) {
+                rendererError ??= 'F12 没有跳到定义文件'
+              }
+            }
+          }
+
+          await wc.executeJavaScript(`document.querySelector('[data-testid="lsp-badge"]')?.click()`)
+          await sleep(600)
+          const panel = await wc.executeJavaScript(`Boolean(document.querySelector('.lsp-panel'))`)
+          console.log(`[smoke] LSP 面板: ${panel}`)
+          if (!panel) rendererError ??= 'LSP 面板没有渲染'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-lsp.png'))
+          console.log('[smoke] captured out/smoke-lsp.png')
+          await wc.executeJavaScript(
+            `document.querySelector('.lsp-panel .sync-head .ghost-btn')?.click()`
+          )
+          await sleep(300)
+        }
+
+        // 中文输入法：用 CDP 注入组合输入并提交，验证 Monaco 的文本提交与光标
         // 再开一次命令面板，验证它不只是写在代码里
         if (process.env['ALGO_SMOKE_PALETTE'] === '1') {
           await wc.executeJavaScript(
@@ -339,9 +454,56 @@ function runSmokeTest(win: BrowserWindow): void {
           )
           console.log(`[smoke] 同步面板渲染: ${hasPanel}`)
           if (!hasPanel) rendererError ??= '同步设置面板没渲染出来'
+          await wc.executeJavaScript(
+            `document.querySelector('.sync-panel .sync-head .ghost-btn')?.click()`
+          )
+          await sleep(300)
           // 这里不再截图：弹层打开后 CDP screenshot 偶发挂住，
           // 面板本身已由 DOM 断言覆盖，真推送由 live.test.ts 覆盖。
         }
+        if (process.env['ALGO_SMOKE_IME'] === '1') {
+          await ensureFile('main.cpp')
+          await sleep(400)
+          await wc.executeJavaScript(
+            `window.__algoSetCursor?.(1, 1); document.querySelector('.monaco-editor textarea')?.focus(); true`
+          )
+          await sleep(200)
+
+          const before = (await wc.executeJavaScript(
+            '({ text: window.__algoEditorText ?? "", cursor: window.__algoCursor })'
+          )) as { text: string; cursor: unknown }
+
+          // 用真实的 compositionstart/update/end 事件序列模拟输入法提交。
+          // 这里验证的是编辑器对组合输入的处理，候选框位置属于系统输入法，仍需人工看一眼。
+          const injected = (await wc.executeJavaScript(`(() => {
+            const ta = document.querySelector('.monaco-editor textarea')
+            if (!ta) return { ok: false, reason: '没有找到编辑器输入区' }
+            ta.focus()
+            const fire = (type, data) => {
+              ta.dispatchEvent(new CompositionEvent(type, { bubbles: true, cancelable: true, data }))
+            }
+            fire('compositionstart', '')
+            fire('compositionupdate', 'liang shu zhi he')
+            fire('compositionupdate', '两数之和')
+            fire('compositionend', '两数之和')
+            return { ok: true }
+          })()`)) as { ok: boolean; reason?: string }
+          console.log(`[smoke] IME 事件注入: ${JSON.stringify(injected)}`)
+          if (!injected.ok) rendererError ??= `IME 注入失败: ${injected.reason ?? '未知原因'}`
+          await sleep(400)
+
+          const after = (await wc.executeJavaScript(
+            '({ text: window.__algoEditorText ?? "", cursor: window.__algoCursor })'
+          )) as { text: string; cursor: unknown }
+          console.log(
+            `[smoke] IME 输入后: ${JSON.stringify(after.text.slice(0, 24))} cursor=${JSON.stringify(after.cursor)}`
+          )
+          if (before.text === after.text) rendererError ??= 'IME 输入没有改变内容'
+          if (!after.text.includes('两数之和')) rendererError ??= 'IME 提交后编辑器里没有中文'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-ime.png'))
+          console.log('[smoke] captured out/smoke-ime.png')
+        }
+
       })()
         .catch((err) => {
           rendererError ??= `冒烟异常: ${String(err)}`
@@ -380,6 +542,8 @@ if (!gotLock) {
     registerRunnerIpc()
     registerOjIpc()
     registerSyncIpc()
+    registerLspIpc()
+    registerUpdateIpc()
     await loadSettings()
     startScheduler()
 
@@ -400,6 +564,10 @@ if (!gotLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  })
+
+  app.on('before-quit', () => {
+    disposeLsp()
   })
 
   app.on('window-all-closed', () => {

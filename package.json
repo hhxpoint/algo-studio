@@ -1,7 +1,7 @@
 {
   "name": "algo-studio",
-  "version": "0.1.0",
-  "description": "鏈湴浼樺厛鐨勭畻娉曞埛棰樺鎴风锛氶闈㈢洿杩炪€佹湰鍦扮紪璇戙€乂SCode 绾х紪杈戜綋楠屻€侀瑙ｈ嚜鍔ㄥ悓姝?GitHub",
+  "version": "0.2.0",
+  "description": "本地优先的算法刷题客户端：题面直连、本地编译、VSCode 级编辑体验、题解自动同步 GitHub",
   "main": "./out/main/index.js",
   "author": "hhxpoint",
   "license": "MIT",
@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "dompurify": "^3.5.0",
+    "electron-updater": "^6.8.11",
     "marked": "^18.3.0",
     "monaco-editor": "^0.58.0",
     "react": "^19.3.1",
@@ -73,12 +74,19 @@
       "!**/*.map"
     ],
     "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "hhxpoint",
+        "repo": "algo-studio"
+      }
+    ],
     "win": {
       "target": [
         "nsis",
         "portable"
       ],
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "artifactName": "Algo-Studio-${version}-${arch}.${ext}",
       "signAndEditExecutable": false
     },
     "nsis": {
@@ -89,7 +97,7 @@
       "shortcutName": "Algo Studio"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}"
+      "artifactName": "Algo-Studio-${version}-portable.${ext}"
     }
   }
 }

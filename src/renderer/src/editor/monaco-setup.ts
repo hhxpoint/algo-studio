@@ -1,5 +1,6 @@
 import * as monaco from './monaco-core'
 import { registerSnippetProvider } from './snippets'
+import { setupLanguageService } from './language-service'
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 
 // Monaco 的 worker 全部本地打包，禁止走 CDN。
@@ -53,5 +54,6 @@ monaco.editor.defineTheme('algo-dark', {
 })
 
 registerSnippetProvider(monaco)
+setupLanguageService()
 
 export default monaco

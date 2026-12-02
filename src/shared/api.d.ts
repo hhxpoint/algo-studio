@@ -1,3 +1,16 @@
+import type {
+  LspCompletionItem,
+  LspDiagnosticsPayload,
+  LspHoverResult,
+  LspLanguage,
+  LspLocation,
+  LspRequest,
+  LspSettings,
+  LspStatus,
+  LspSyncRequest
+} from './lsp'
+import type { UpdateStatus } from './update'
+
 export interface TreeNode {
   name: string
   path: string
@@ -128,6 +141,23 @@ declare global {
         login: string
         private: boolean
       }>
+      lspStatus: (force?: boolean) => Promise<LspStatus[]>
+      lspSync: (req: LspSyncRequest) => Promise<LspStatus | null>
+      lspComplete: (req: LspRequest) => Promise<LspCompletionItem[]>
+      lspHover: (req: LspRequest) => Promise<LspHoverResult | null>
+      lspDefinition: (req: LspRequest) => Promise<LspLocation[]>
+      lspSettings: () => Promise<LspSettings>
+      lspSave: (patch: Partial<LspSettings>) => Promise<LspSettings>
+      lspRestart: (language?: LspLanguage) => Promise<LspStatus[]>
+      lspPick: () => Promise<string | null>
+      onLspStatus: (handler: (statuses: LspStatus[]) => void) => () => void
+      onLspDiagnostics: (handler: (payload: LspDiagnosticsPayload) => void) => () => void
+      updateStatus: () => Promise<UpdateStatus | null>
+      updateCheck: () => Promise<UpdateStatus | null>
+      updateDownload: () => Promise<UpdateStatus | null>
+      updateInstall: () => Promise<UpdateStatus | null>
+      onUpdateStatus: (handler: (status: UpdateStatus) => void) => () => void
+      smokeMode: boolean
       onSyncStatus: (handler: (status: SyncStatus) => void) => () => void
     }
   }

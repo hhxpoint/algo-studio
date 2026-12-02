@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import monaco from './monaco-setup'
 import { detectLanguage } from '../utils/language'
+import { lspLanguageForPath, type LspLocation } from '../../../shared/lsp'
 import type { Tab } from '../state/store'
 
 interface Props {
@@ -11,6 +12,23 @@ interface Props {
   onSave: () => void
   onCursor: (pos: { line: number; column: number }) => void
   onCursorRestored: () => void
+  onOpenLocation: (location: LspLocation) => void
+  onMessage: (message: string) => void
+}
+
+interface SmokeWindow extends Window {
+  __algoEditorText?: string
+  __algoCursor?: { line: number; column: number } | null
+  __algoSetCursor?: (line: number, column: number) => void
+}
+
+/** 冒烟模式专用：把编辑器状态暴露给主进程的 executeJavaScript，正常运行时什么都不做 */
+function publishSmoke(editor: monaco.editor.IStandaloneCodeEditor): void {
+  if (!window.api.smokeMode) return
+  const smoke = window as SmokeWindow
+  smoke.__algoEditorText = editor.getValue()
+  const position = editor.getPosition()
+  smoke.__algoCursor = position ? { line: position.lineNumber, column: position.column } : null
 }
 
 export default function Editor({
@@ -20,17 +38,22 @@ export default function Editor({
   onChange,
   onSave,
   onCursor,
-  onCursorRestored
+  onCursorRestored,
+  onOpenLocation,
+  onMessage
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const modelsRef = useRef(new Map<string, monaco.editor.ITextModel>())
   const viewStatesRef = useRef(new Map<string, monaco.editor.ICodeEditorViewState | null>())
   const currentPathRef = useRef<string | null>(null)
+  const syncNowRef = useRef<(path: string, value: string) => void>(() => {})
+  const scheduleSyncRef = useRef<(path: string, value: string) => void>(() => {})
+  const syncTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
   // 回调放 ref，避免因 props 变化重建命令
-  const cbRef = useRef({ onChange, onSave, onCursor, onCursorRestored })
-  cbRef.current = { onChange, onSave, onCursor, onCursorRestored }
+  const cbRef = useRef({ onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage })
+  cbRef.current = { onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage }
 
   useEffect(() => {
     const host = hostRef.current
@@ -67,25 +90,105 @@ export default function Editor({
       suggest: { showWords: true, preview: true },
       quickSuggestions: { other: true, comments: false, strings: false },
       formatOnPaste: true,
-      linkedEditing: true
+      linkedEditing: true,
+      // 0.58 默认启用实验性的 native EditContext。它对中文输入法的兼容性还不如
+      // 用了多年的 textarea 路径（候选框错位 / 组合输入丢字），这里显式关掉。
+      editContext: false
     })
 
     editorRef.current = editor
 
+    if (window.api.smokeMode) {
+      ;(window as SmokeWindow).__algoSetCursor = (line, column) => {
+        editor.setPosition({ lineNumber: line, column })
+        editor.revealPositionInCenterIfOutsideViewport({ lineNumber: line, column })
+        editor.focus()
+      }
+    }
+
+    const syncNow = (path: string, value: string): void => {
+      if (!lspLanguageForPath(path)) return
+      void window.api.lspSync({ file: path, content: value }).catch(() => {})
+    }
+
+    const scheduleSync = (path: string, value: string): void => {
+      if (!lspLanguageForPath(path)) return
+      const previous = syncTimersRef.current.get(path)
+      if (previous) clearTimeout(previous)
+      const timer = setTimeout(() => {
+        syncTimersRef.current.delete(path)
+        syncNow(path, value)
+      }, 450)
+      syncTimersRef.current.set(path, timer)
+    }
+
+    syncNowRef.current = syncNow
+    scheduleSyncRef.current = scheduleSync
+
     editor.onDidChangeModelContent(() => {
       const path = currentPathRef.current
-      if (path) cbRef.current.onChange(editor.getValue())
+      if (!path) return
+      const value = editor.getValue()
+      cbRef.current.onChange(value)
+      scheduleSyncRef.current(path, value)
+      publishSmoke(editor)
     })
-    editor.onDidChangeCursorPosition((e) =>
+    editor.onDidChangeCursorPosition((e) => {
       cbRef.current.onCursor({ line: e.position.lineNumber, column: e.position.column })
-    )
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => cbRef.current.onSave())
+      publishSmoke(editor)
+    })
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      cbRef.current.onSave()
+      const path = currentPathRef.current
+      if (path) syncNowRef.current(path, editor.getValue())
+    })
+
+    const gotoDefinition = async (): Promise<void> => {
+      const model = editor.getModel()
+      const position = editor.getPosition()
+      if (!model || !position) return
+      const file = model.uri.fsPath
+      if (!file) return
+      try {
+        const locations = await window.api.lspDefinition({
+          file,
+          content: model.getValue(),
+          line: position.lineNumber,
+          column: position.column
+        })
+        const first = locations[0]
+        if (!first) {
+          cbRef.current.onMessage('没有找到定义')
+          return
+        }
+        cbRef.current.onOpenLocation(first)
+      } catch (err) {
+        cbRef.current.onMessage(`跳转失败：${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    // F12 和 Ctrl+Click 都走我们自己的跳转：单编辑器 + 多标签不适合 Monaco 内置的
+    // openCodeEditor（它只会找已经挂载的编辑器，不会替我们开标签）。
+    editor.addCommand(monaco.KeyCode.F12, () => {
+      void gotoDefinition()
+    })
+    const mouseSubscription = editor.onMouseDown((event) => {
+      if (!(event.event.ctrlKey || event.event.metaKey)) return
+      if (!event.target.position) return
+      event.event.preventDefault()
+      void gotoDefinition()
+    })
 
     const ro = new ResizeObserver(() => editor.layout())
     ro.observe(host)
 
     return () => {
       ro.disconnect()
+      mouseSubscription.dispose()
+      for (const timer of syncTimersRef.current.values()) clearTimeout(timer)
+      syncTimersRef.current.clear()
+      syncNowRef.current = () => {}
+      scheduleSyncRef.current = () => {}
       editor.dispose()
       modelsRef.current.forEach((m) => m.dispose())
       modelsRef.current.clear()
@@ -105,6 +208,9 @@ export default function Editor({
       model.dispose()
       modelsRef.current.delete(path)
       viewStatesRef.current.delete(path)
+      const timer = syncTimersRef.current.get(path)
+      if (timer) clearTimeout(timer)
+      syncTimersRef.current.delete(path)
     }
   }, [tabs])
 
@@ -144,6 +250,8 @@ export default function Editor({
       editor.focus()
     }
     currentPathRef.current = tab.path
+    syncNowRef.current(tab.path, model.getValue())
+    publishSmoke(editor)
   }, [tab?.path])
 
   // 恢复上次光标：只在第一次挂上对应文件时生效

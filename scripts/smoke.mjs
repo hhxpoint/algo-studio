@@ -36,6 +36,14 @@ vector<int> twoSum(vector<int>& nums, int target) {
 }
 `,
   'answer.py': 'a, b = map(int, input().split())\nprint(a + b)\n',
+  'completion.cpp': `#include <bits/stdc++.h>
+using namespace std;
+int main() {
+    vector<int> v;
+    v.pu
+}
+`,
+  'other.cpp': 'int helper() { return 1; }\n',
   'leetcode/0001-two-sum/README.md': '# 1. 两数之和\n\n给定一个整数数组 nums 和一个整数目标值 target。\n',
   'luogu/P1001/solution.py': 'a, b = map(int, input().split())\nprint(a + b)\n'
 }
@@ -51,7 +59,23 @@ if (existsSync(shot)) rmSync(shot)
 // 每次冒烟从干净的现场开始：否则上一轮的 session.json 会恢复出额外标签，截图不可复现
 rmSync(join(userData, 'session.json'), { force: true })
 
-const env = { ...process.env, ALGO_SMOKE: '1', ALGO_OPEN_DIR: fixture, ALGO_SMOKE_CLICK_FILES: '2', ALGO_SMOKE_PALETTE: '1', ALGO_SMOKE_RUN: '1', ALGO_SMOKE_OJ: '1', ALGO_SMOKE_SYNC: '1', ALGO_OJ_FIXTURE: join(root, 'src', 'main', 'core', 'oj', '__fixtures__') }
+const env = {
+  ...process.env,
+  ALGO_SMOKE: '1',
+  ALGO_OPEN_DIR: fixture,
+  ALGO_SMOKE_CLICK_FILES: process.env.ALGO_SMOKE_CLICK_FILES ?? '2',
+  ALGO_SMOKE_PALETTE: process.env.ALGO_SMOKE_PALETTE ?? '1',
+  ALGO_SMOKE_RUN: process.env.ALGO_SMOKE_RUN ?? '1',
+  ALGO_SMOKE_OJ: process.env.ALGO_SMOKE_OJ ?? '1',
+  ALGO_SMOKE_SYNC: process.env.ALGO_SMOKE_SYNC ?? '1',
+  ALGO_SMOKE_LSP: process.env.ALGO_SMOKE_LSP ?? '1',
+  ALGO_SMOKE_IME: process.env.ALGO_SMOKE_IME ?? '1',
+  ALGO_DISABLE_UPDATE: process.env.ALGO_DISABLE_UPDATE ?? '1',
+  ALGO_LSP_FAKE_SERVER:
+    process.env.ALGO_LSP_FAKE_SERVER ??
+    join(root, 'src', 'main', 'core', 'lsp', '__fixtures__', 'fake-server.mjs'),
+  ALGO_OJ_FIXTURE: join(root, 'src', 'main', 'core', 'oj', '__fixtures__')
+}
 delete env.ELECTRON_RUN_AS_NODE // 见 scripts/dev.mjs 的注释
 
 const child = spawn(

@@ -35,7 +35,7 @@
 | 洛谷题面页 | 200 | `GET /problem/P1001` |
 | C++ 工具链 | g++ 14.1.0（MSYS2 ucrt64） | `g++ --version` |
 | Python 工具链 | 3.10.11 | `python --version` |
-| CI 工作流 | 已写好，待首次运行 | `.github/workflows/ci.yml` |
+| CI 工作流 | 已运行 5 次，全部通过 | GitHub Actions `CI` |
 
 ### 1.2 已证实**不可用**，必须绕路
 
@@ -123,12 +123,12 @@
 | 里程碑 | 验收命令 | 状态 |
 |---|---|---|
 | M0 骨架 | `npm run verify` 通过，截图可见文件树 + 编辑器 + 中文注释 | ✅ 已完成 |
-| M1 编辑体验 | 多标签 / 命令面板 / 快速打开 / 现场恢复已通过单测与冒烟；**中文输入法候选框位置待实机确认** | 🚧 进行中 |
+| M1 编辑体验 | 多标签 / 命令面板 / 快速打开 / 现场恢复已通过单测与冒烟；组合输入自动化已过，**候选框位置待实机确认** | ✅ 自动化部分完成 |
 | M2 编译运行 | C++/Python 走真实子进程跑通样例；死循环 800ms 被杀（单测覆盖） | ✅ 已完成 |
 | M3 题库 | 搜「两数之和」→ 拉开题面 → 一键生成题解目录 → 样例填入运行面板 | ✅ 已完成（真接口验证过） |
 | M4 同步 | 改 3 题 → 定时推到私有仓；新增/修改/删除都在真仓库落地 | ✅ 已完成（live.test.ts 跑过真仓库） |
-| M5 语言智能 | 片段补全（快读/并查集/二分/图遍历/main）；外挂 LSP 未接 | ✅ v1 已做（LSP 留后续） |
-| M6 分发 | electron-builder 出 NSIS + portable；打包产物实测能启动 | ✅ 已完成（v0.1.0 Release） |
+| M5 语言智能 | 片段补全 + clangd / pyright 的补全、悬停、诊断、F12 / Ctrl+Click 跳转 | ✅ 已完成（真实 clangd / pyright 联调） |
+| M6 分发 | electron-builder 出 NSIS + portable；electron-updater 检查/下载/安装 | ✅ 已接入（端到端升级等 v0.2.0 发布） |
 
 ---
 
@@ -138,3 +138,26 @@
 2. **终端**：v1 接受 `child_process`（能编译、能跑样例、没有交互式 shell）吗？真 PTY 留到后面？
 3. **Monaco 收窄**：现在打全部语言，渲染包 8.7 MB、构建 3 min。M1 收窄到 6 种语言（C/C++/Python/Java/Rust/Markdown），构建能压到 40s 左右。
 4. **题解仓库**：`algo-solutions` 现在就建私有仓，还是等 M4 再建？
+
+---
+
+## 6. 2026-12-02 增量（v0.2.0 开发）
+
+| 能力 | 结果 | 证据 |
+|---|---|---|
+| 中文组合输入 | 编辑器关闭实验性 native EditContext，回到 textarea 路径；合成 composition 序列提交「两数之和」成功，光标列 5 | `ALGO_SMOKE_IME=1 npm run smoke` |
+| LSP 传输 | Content-Length 帧、分片解析、多消息、协议错位重启 | `jsonrpc.test.ts` 5 项 |
+| LSP 管理 | 假服务器真实子进程：文档同步、诊断、补全、悬停、跳转、重启 | `manager.test.ts` 3 项 |
+| 真实 clangd | 生成 compile_commands + query-driver，拉到 `push_back`；应用冒烟也通过 | `live.test.ts`、`ALGO_LSP_FAKE_SERVER= npm run smoke` |
+| 真实 pyright | `.cmd` 通过 cmd.exe 启动，拉到 `append` | `live-python.test.ts` |
+| 自动更新 | 状态机 6 项单测；界面接入；打包配置带 GitHub publish | `service.test.ts`、`dist:dir` |
+| 全量回归 | 类型检查 0 error；单测 68 通过 / 7 个 live 跳过；构建通过；完整冒烟 PASSED（含 F12 真跳转、IME） | 2026-12-02 15:14 |
+
+**未闭环的外部验证**
+
+- 自动更新的「旧版本下载并安装新版本」必须等 v0.2.0 Release 之后才能做；
+  `dist:dir` 不生成 `app-update.yml`，正式发版必须用完整 `npm run dist`，并在 Release 上传
+  `latest.yml` 与 blockmap。真实检查已经证实：v0.1.0 Release 缺 `latest.yml` 时
+  electron-updater 会 404；v0.2.0 的 `latest.yml` 已与 `Algo-Studio-0.2.0-x64.exe`
+  的 sha512/size 核对一致；打包后的 `win-unpacked/Algo Studio.exe` 实际启动通过。
+- 中文候选框的实际位置仍需在真实输入法下人工看一眼；自动化只覆盖组合输入提交。

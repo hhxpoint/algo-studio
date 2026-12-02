@@ -1,0 +1,90 @@
+# 开发日志
+
+> 作者：黄瀚轩（GitHub `hhxpoint`）
+> 记录原则：只写真实跑过的事。每条包含时间、目标、改动、验证与结论/风险。
+> 不把“计划做”写成“已经做”，不为通过而通过。
+
+## 2026-12-02 · 基线确认（v0.1.0）
+
+- 环境：Windows x64 / Node 20.18.0 / npm 10.8.2。
+- `npm run verify` 全量通过：
+  - 类型检查：0 error。
+  - 测试：54 通过，5 跳过（4 个题库 live + 1 个同步 live，按设计需要显式开关）。
+  - 构建：55.91s，`out/main`、`out/preload`、`out/renderer` 产物齐全。
+  - 冒烟：打开文件、命令面板、题库搜题/拉题面/建题解、`answer.py` 样例运行判 AC、同步面板渲染，全部 PASSED。
+- 发现三处文档/元数据问题，列入本轮修正：
+  1. `package.json` 的 `description` 是 UTF-8 被按 GBK 误读后的乱码；
+  2. README 的 status 徽章还停在「M0 骨架」；
+  3. README 技术栈写的是 isomorphic-git（规划中），实际 v0.1.0 用的是 GitHub REST API。
+- 本轮目标：M1 中文输入法验收闭环、M5 语言服务（clangd/pyright）、M6 自动更新、v0.2.0 发布准备。
+
+## 2026-12-02 · M1 中文输入法
+
+- 现象：在 0.58 的 Monaco 里用合成 composition 事件测试不生效，文本区实际是
+  `textarea.ime-text-area`（native EditContext），组合事件挂在 `EditContext` 对象上，
+  不在 DOM textarea 上。这也意味着 IME 行为走的是实验性路径。
+- 改动：编辑器显式 `editContext: false`，回到用了多年的 textarea 输入路径。
+- 验证：冒烟新增 `ALGO_SMOKE_IME`，按 `compositionstart → compositionupdate ×2 → compositionend`
+  注入「两数之和」；结果为 `"两数之和#include ..."`，光标列 5，PASSED。
+- 边界：候选框的实际屏幕位置仍是系统输入法行为，自动化测试覆盖不到；`docs/M1-CHECKLIST.md`
+  里的手工项保留，发布前仍需用真实搜狗/微软拼音看一眼。
+
+## 2026-12-02 · M5 语言服务
+
+- 架构：主进程负责子进程和 JSON-RPC；`MessageParser` 只接受 Content-Length 帧，
+  协议错位直接重启服务器；渲染进程只做 Monaco 补全/悬停/诊断映射，不引入 monaco-languageclient
+  （避免 Monaco 0.58 与 11.x languageclient 的版本绑定）。
+- clangd：
+  - 启动前扫描工作区生成 `compile_commands.json`（最多 3000 个 C/C++ 文件），
+    用 `g++ -std=c++17 -fsyntax-only` 和 `--query-driver=<g++>` 让 clangd 拿到 MSYS2 头文件；
+  - PCH 临时文件统一放到 `userData/lsp/tmp`，不依赖系统 TEMP；
+  - 定义跳转过滤工作区外的系统头文件。
+- pyright：
+  - 支持 npm 全局安装的 `pyright-langserver.cmd`，Windows 下通过 `cmd.exe /d /s /c` 启动；
+  - `workspace/configuration` 等服务器请求统一回空，避免初始化卡死。
+- UI：
+  - 状态栏 LSP 徽章 + 语言服务面板（路径、状态、版本、来源、重新检测、重启）；
+  - 补全 / 悬停走 Monaco provider；F12 与 Ctrl+Click 走自定义跳转（单编辑器多标签
+    不能依赖 Monaco 内置 `openCodeEditor`）。
+- 验证：
+  - `jsonrpc.test.ts` 5 项、`manager.test.ts` 3 项（真实子进程假服务器）全过；
+  - 真实 clangd：`ALGO_LIVE_LSP=1 ALGO_CLANGD_PATH=...` 拉到 `push_back`；
+  - 真实 pyright：`ALGO_PYRIGHT_PATH=...` 拉到 `append`；
+  - 冒烟：假服务器走完整 IPC，真实 clangd 也跑通补全/悬停/跳转与面板；
+  - F12 不是只调接口：冒烟里在 `completion.cpp` 按 F12，活动标签真的切到 `other.cpp`，
+    说明自定义跳转 + 打开标签 + 定位这条链路通了。
+- 已知限制：clangd 启动早期会打印一次 `driver clang not found`（编译数据库加载前的
+  fallback 探测，不影响结果）；新文件补进编译数据库后如未生效，需要手动重启语言服务。
+- 稳定性补丁：真实 clangd 冒烟出现过「状态已 ready 但第一次补全为空」。manager 现在对首次
+  补全最多重试 4 次（每次 600ms），拿到结果或确认空后停止；真实 clangd 复测重新稳定拿到 `push_back`。
+
+## 2026-12-02 · M6 自动更新
+
+- 接入 `electron-updater 6.8.11`，`autoDownload = false`：检查 → 用户确认 → 下载 → 重启安装。
+- 状态机独立在 `core/update/service.ts`，不 import electron，4 个单测覆盖
+  available/progress/downloaded/error/disabled；`electron-updater.ts` 只做适配。
+- 打包配置加入 GitHub publish；`dev-app-update.yml` 供开发时手动检查。
+- 免安装版不启用自动更新：electron-builder 的 `PORTABLE_EXECUTABLE_DIR` 一旦存在就禁用，
+  避免 portable 用户被引导去跑一个安装器。
+- 产物名统一成 `Algo-Studio-<版本>-<arch>.exe`（连字符）。原因：electron-builder 会把
+  `latest.yml` 里的空格压成连字符，而 GitHub 上传时把空格规范成点，v0.1.0 的
+  `Algo.Studio-0.1.0-x64.exe` 与 `latest.yml` 的 `Algo-Studio-0.1.0-x64.exe` 对不上，
+  自动更新会找不到安装包。v0.2.0 起产物名不再含空格。
+- 注意：`dist:dir` 不生成 `app-update.yml`，必须用完整 `npm run dist`；Release 要上传
+  `latest.yml` 和 blockmap，否则自动更新拿不到元数据。
+- 端到端「旧版本下载安装新版本」必须等 v0.2.0 发布后才能验证，当前只完成到构建与单测。
+- 真实检查（开发模式，GitHub 最新仍是 v0.1.0）暴露了历史问题：v0.1.0 Release
+  没有上传 `latest.yml`，electron-updater 直接 404。v0.2.0 的 `latest.yml` 已生成，
+  并与 `Algo-Studio-0.2.0-x64.exe` 的 sha512/size 逐字节核对一致；发布时必须一起上传。
+- HTTP 错误会带 headers 和整段 stack，服务层现在只保留第一行（最长 300 字）进界面，
+  完整错误仍通过 electron-updater 的 logger 打到控制台。
+
+## 2026-12-02 · 工程加固
+
+- 冒烟的 CDP 截图加 15s 超时并回退 `capturePage`，避免弹层/隐藏窗口偶发挂死拖到全局 120s。
+- 基础截图移到 LSP/IME 步骤之前，保证 `out/smoke.png` 始终是稳定现场；IME 截图独立。
+- 完整验证（2026-12-02 15:14）：类型检查 0 error；单测 68 通过 / 7 个 live 用例跳过；
+  `npm run build` 通过；完整冒烟 PASSED（含 LSP 假服务器、F12 真跳转、真实 clangd、IME）。
+- v0.2.0 打包完成：`latest.yml` 的 sha512/size 与 `Algo-Studio-0.2.0-x64.exe`
+  逐字节一致，`app-update.yml` 已打进 `resources/`；`release/win-unpacked/Algo Studio.exe`
+  实际启动并保持运行（只验证启动，未做安装器静默安装）。
