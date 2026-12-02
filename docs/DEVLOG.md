@@ -88,3 +88,18 @@
 - v0.2.0 打包完成：`latest.yml` 的 sha512/size 与 `Algo-Studio-0.2.0-x64.exe`
   逐字节一致，`app-update.yml` 已打进 `resources/`；`release/win-unpacked/Algo Studio.exe`
   实际启动并保持运行（只验证启动，未做安装器静默安装）。
+
+## 2026-12-02 · v0.2.0 发布
+
+- Release：<https://github.com/hhxpoint/algo-studio/releases/tag/v0.2.0>
+- 附件（均已确认 `state=uploaded`）：
+  - `Algo-Studio-0.2.0-x64.exe` — 120,575,457 字节
+  - `Algo-Studio-0.2.0-portable.exe` — 107,073,219 字节
+  - `Algo-Studio-0.2.0-x64.exe.blockmap` — 127,206 字节
+  - `latest.yml` — 347 字节
+- `latest.yml` 的 sha512/size 与本地安装器逐字节一致。
+- CI：push `4e09d6b` 后 `CI` 运行 [46866286782](https://github.com/hhxpoint/algo-studio/actions/runs/46866286782) 通过。
+- 发布后真实更新检查（开发模式，当前 0.2.0，GitHub 最新 0.2.0）：
+  - 日志：`Checking for update` → `Update for version 0.2.0 is not available (latest version: 0.2.0, downgrade is disallowed)`；
+  - 状态：`idle`，`已是最新版本`。这说明 Release 里的 `latest.yml` 已被正确读取。
+- 仍未闭环：从 v0.2.0 下载并安装「下一个版本」需要等 v0.2.1；本次只验证了检查与元数据。

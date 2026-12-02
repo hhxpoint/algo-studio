@@ -128,7 +128,7 @@
 | M3 题库 | 搜「两数之和」→ 拉开题面 → 一键生成题解目录 → 样例填入运行面板 | ✅ 已完成（真接口验证过） |
 | M4 同步 | 改 3 题 → 定时推到私有仓；新增/修改/删除都在真仓库落地 | ✅ 已完成（live.test.ts 跑过真仓库） |
 | M5 语言智能 | 片段补全 + clangd / pyright 的补全、悬停、诊断、F12 / Ctrl+Click 跳转 | ✅ 已完成（真实 clangd / pyright 联调） |
-| M6 分发 | electron-builder 出 NSIS + portable；electron-updater 检查/下载/安装 | ✅ 已接入（端到端升级等 v0.2.0 发布） |
+| M6 分发 | electron-builder 出 NSIS + portable；electron-updater 检查/下载/安装 | ✅ v0.2.0 已发布，真实检查成功 |
 
 ---
 
@@ -155,7 +155,7 @@
 
 **未闭环的外部验证**
 
-- 自动更新的「旧版本下载并安装新版本」必须等 v0.2.0 Release 之后才能做；
+- v0.2.0 已发布，真实更新检查成功；「下载并安装下一个版本」仍需等 v0.2.1 才能端到端验证；
   `dist:dir` 不生成 `app-update.yml`，正式发版必须用完整 `npm run dist`，并在 Release 上传
   `latest.yml` 与 blockmap。真实检查已经证实：v0.1.0 Release 缺 `latest.yml` 时
   electron-updater 会 404；v0.2.0 的 `latest.yml` 已与 `Algo-Studio-0.2.0-x64.exe`
