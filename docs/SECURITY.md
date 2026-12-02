@@ -1,0 +1,61 @@
+# 安全与校验
+
+> 作者：黄瀚轩（GitHub `hhxpoint`）
+> 适用版本：v0.2.0
+
+## 当前签名状态
+
+v0.2.0 的安装包**没有代码签名证书**，electron-builder 在构建时会跳过签名：
+
+```text
+no code signing certificate configured, signing is skipped
+```
+
+因此 Windows SmartScreen 会显示「未知发布者」或「Windows 已保护你的电脑」。
+这是**未签名程序的预期行为**，不等于检测到病毒；它表示系统没有可验证的发布者身份和下载信誉。
+
+## 校验下载
+
+每个 Release 都附带 `SHA256SUMS.txt`。下载后在本机核对：
+
+```powershell
+Get-FileHash .\Algo-Studio-0.2.0-x64.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.2.0-portable.exe -Algorithm SHA256
+```
+
+v0.2.0 的 SHA256：
+
+| 文件 | SHA256 |
+|---|---|
+| `Algo-Studio-0.2.0-x64.exe` | `e7a8dbe3a537646f1011a1e851ac272542c0f5082a23b1c5763401e595bcac87` |
+| `Algo-Studio-0.2.0-portable.exe` | `6b05db698355e0dd4bb6f4b2e2a5917cfed9d0c9200f1085f13b774346c99fba` |
+
+GitHub 也会为每个上传的资产计算服务器端 digest，可在 Release 资产详情里看到；
+它与上面的值一致，说明下载到的文件与发布时上传的文件相同。
+
+> 校验和能防传输损坏/篡改，但**不能替代代码签名**：它不能告诉 Windows「谁」发布了这个程序。
+> 自动更新里的 `latest.yml` 会校验 `sha512`，同样只保证完整性，不证明发布者身份。
+
+## 如果杀毒软件报毒
+
+Electron / NSIS 的未签名安装包被 Defender 或其他杀毒软件误报是常见情况。请先记录：
+
+1. 是 SmartScreen 的「未知发布者」，还是杀毒软件给出具体检测名（例如 `Trojan:Win32/...`）；
+2. 文件名、SHA256、检测名和截图。
+
+如果只是 SmartScreen：点「更多信息 → 仍要运行」。
+如果是具体病毒检测：不要直接放行，先把样本提交给对应厂商复核
+（Microsoft 可在 <https://www.microsoft.com/en-us/wdsi/filesubmission> 提交），
+同时在仓库开 issue 附上信息。
+
+## 消除警告的路线
+
+要真正消除「未知发布者」，必须有可信的代码签名：
+
+1. **OV / EV 代码签名证书**：购买后在构建机配置 `CSC_LINK` / `CSC_KEY_PASSWORD`，
+   并去掉 `package.json` 里 `build.win.signAndEditExecutable: false`（它现在连签名和资源编辑一起关掉了）。
+2. **Azure Trusted Signing**：按微软当前政策完成身份/组织验证，适合持续集成签名。
+3. **SignPath Foundation**：面向符合条件的开源项目提供签名服务，可以申请评估。
+
+签名只解决「发布者是谁」；SmartScreen 的下载信誉仍需要时间或 EV/托管签名累积。
+在拿到证书之前，任何声称能“去掉 SmartScreen”的做法都不应该被采用，包括自签名证书。

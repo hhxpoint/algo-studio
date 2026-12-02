@@ -83,6 +83,19 @@ Algo Studio 把这一串收进一个窗口：
 
 打包细节见 [docs/RELEASE.md](docs/RELEASE.md)。
 
+## 安全与校验
+
+v0.2.0 的安装包**没有代码签名**，SmartScreen 会显示「未知发布者」/「Windows 已保护你的电脑」，
+这是未签名程序的预期行为，不等于检测到病毒。每个 Release 都附带 `SHA256SUMS.txt`：
+
+```powershell
+Get-FileHash .\Algo-Studio-0.2.0-x64.exe -Algorithm SHA256
+```
+
+把结果与 Release 里的校验和对照；GitHub 资产详情里的服务器端 digest 也应一致。
+校验和保证文件完整，但只有代码签名才能证明发布者身份。当前哈希、误报处理与签名路线见
+[docs/SECURITY.md](docs/SECURITY.md)。
+
 ## 语言服务
 
 C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地语言服务器：

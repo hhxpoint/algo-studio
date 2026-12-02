@@ -67,8 +67,18 @@ gh release create v0.2.0 \
 ## 关于签名
 
 当前产物**没有代码签名证书**，Windows 第一次运行会弹 SmartScreen「已保护你的电脑」，
-点「更多信息 → 仍要运行」即可。要去掉这个提示需要买一张代码签名证书（OV/EV），
-在 `package.json` 的 `build.win` 里配 `certificateFile` / `certificatePassword`。
+点「更多信息 → 仍要运行」即可。安全边界、校验方法和误报处理见 [SECURITY.md](SECURITY.md)。
+
+要消除「未知发布者」必须拿到可信证书：
+
+1. 购买 OV / EV 代码签名证书，在构建机配置 `CSC_LINK` / `CSC_KEY_PASSWORD`
+   （或 `build.win.certificateFile` / `certificatePassword`）；
+2. 同时**去掉 `package.json` 里的 `build.win.signAndEditExecutable: false`**，
+   否则 electron-builder 会连签名和资源编辑一起跳过；
+3. 重新 `npm run dist`，确认 `latest.yml` 里的安装器哈希已更新。
+
+也可以评估 Azure Trusted Signing 或面向开源项目的 SignPath Foundation；
+签名解决发布者身份，SmartScreen 下载信誉仍需要时间或 EV/托管签名累积。
 
 ## 已知限制
 
