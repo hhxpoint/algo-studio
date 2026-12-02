@@ -87,7 +87,7 @@
         "portable"
       ],
       "artifactName": "Algo-Studio-${version}-${arch}.${ext}",
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": false,

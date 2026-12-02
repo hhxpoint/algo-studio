@@ -103,3 +103,19 @@
   - 日志：`Checking for update` → `Update for version 0.2.0 is not available (latest version: 0.2.0, downgrade is disallowed)`；
   - 状态：`idle`，`已是最新版本`。这说明 Release 里的 `latest.yml` 已被正确读取。
 - 仍未闭环：从 v0.2.0 下载并安装「下一个版本」需要等 v0.2.1；本次只验证了检查与元数据。
+
+## 2026-12-02 · SignPath 签名准备
+
+- 目标：走 SignPath Foundation 免费开源签名，证书发布者显示 `SignPath Foundation`。
+- 仓库侧已完成：
+  - README 增加 SignPath 要求的 **Code signing policy**、角色、MFA、隐私声明；
+  - 新增 [PRIVACY.md](PRIVACY.md)、[CODE_SIGNING.md](CODE_SIGNING.md)、`CODEOWNERS`；
+  - 新增 [`.signpath/artifact-configuration.xml`](../.signpath/artifact-configuration.xml)，
+    对 NSIS / portable 两个安装器做 Authenticode 签名并限制产品名/版本/公司元数据；
+  - 新增 `.github/workflows/release-signed.yml`：tag 构建 → 上传 artifact → SignPath
+    人工批准 → 下载签名 → 重算 latest.yml/SHA256SUMS → 校验签名 → 创建 Release；
+  - `build.win.signAndEditExecutable: false` 改为 `signExecutable: false`，
+    让 electron-builder 保留版本/资源编辑，同时跳过本地签名（SignPath 在构建后签）。
+- 尚未完成：SignPath 账号/申请/项目与 secret 需要账号所有者操作；项目 0 star，
+  SignPath 对可执行程序有“可验证项目信誉”要求，存在被拒风险；备选 Certum €49/年。
+- 签名后的 `latest.yml` 必须由签名文件重新计算；签名 Release 不再使用旧 blockmap。

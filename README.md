@@ -96,6 +96,18 @@ Get-FileHash .\Algo-Studio-0.2.0-x64.exe -Algorithm SHA256
 校验和保证文件完整，但只有代码签名才能证明发布者身份。当前哈希、误报处理与签名路线见
 [docs/SECURITY.md](docs/SECURITY.md)。
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [@hhxpoint](https://github.com/hhxpoint)
+- Approvers: [@hhxpoint](https://github.com/hhxpoint)（仓库所有者；每次签名请求人工批准）
+- 发布流程：只对 `v*` tag 在 GitHub-hosted runner 上构建，签名请求由 Approver 手动批准。
+- 维护者必须为 GitHub 与 SignPath 账号启用 MFA；提交和审阅职责见 [CODEOWNERS](.github/CODEOWNERS)。
+- 隐私说明：[docs/PRIVACY.md](docs/PRIVACY.md)。
+
+签名范围、申请步骤和验证方式见 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)。
+
 ## 语言服务
 
 C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地语言服务器：

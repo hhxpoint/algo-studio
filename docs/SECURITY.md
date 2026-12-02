@@ -50,12 +50,20 @@ Electron / NSIS 的未签名安装包被 Defender 或其他杀毒软件误报是
 
 ## 消除警告的路线
 
-要真正消除「未知发布者」，必须有可信的代码签名：
+要真正消除「未知发布者」，必须有可信的代码签名。当前优先推进 **SignPath Foundation**
+的免费开源签名（证书签发给基金会，用户看到的发布者是 `SignPath Foundation`），
+申请条件、仓库策略、GitHub Actions 和验证流程见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+如果审核因项目信誉不足未通过，备选是 Certum Open Source 云签名（约 €49/年，
+发布者显示 `Open Source Developer, 黄瀚轩`）。
+
+其他路线：
 
 1. **OV / EV 代码签名证书**：购买后在构建机配置 `CSC_LINK` / `CSC_KEY_PASSWORD`，
-   并去掉 `package.json` 里 `build.win.signAndEditExecutable: false`（它现在连签名和资源编辑一起关掉了）。
-2. **Azure Trusted Signing**：按微软当前政策完成身份/组织验证，适合持续集成签名。
-3. **SignPath Foundation**：面向符合条件的开源项目提供签名服务，可以申请评估。
+   并相应调整 `package.json` 的签名设置。
+2. **Azure Artifact Signing**：按微软当前政策完成身份/组织验证，适合持续集成签名；
+   个人 Public Trust 目前仅限美国/加拿大，中国大陆不适用。
+3. **SignPath Foundation**：面向符合条件的开源项目提供免费签名，需要 GitHub Actions
+   可验证构建、代码签名策略和人工批准。
 
 签名只解决「发布者是谁」；SmartScreen 的下载信誉仍需要时间或 EV/托管签名累积。
 在拿到证书之前，任何声称能“去掉 SmartScreen”的做法都不应该被采用，包括自签名证书。

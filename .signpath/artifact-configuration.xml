@@ -1,0 +1,39 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <!--
+    Algo Studio 的 GitHub Release 安装器。
+    上传的 artifact 是 upload-artifact 生成的 ZIP，根目录就是两个 exe。
+
+    元数据限制对应 electron-builder 当前写入的值：
+      ProductName    = Algo Studio
+      ProductVersion = ${version}
+      FileVersion    = ${version}
+      CompanyName    = hhxpoint
+  -->
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+
+  <zip-file>
+    <pe-file
+      path="Algo-Studio-${version}-x64.exe"
+      product-name="Algo Studio"
+      product-version="${version}"
+      file-version="${version}"
+      company-name="hhxpoint"
+      copyright="Copyright © 2026 hhxpoint"
+    >
+      <authenticode-sign />
+    </pe-file>
+
+    <pe-file
+      path="Algo-Studio-${version}-portable.exe"
+      product-name="Algo Studio"
+      product-version="${version}"
+      file-version="${version}"
+      company-name="hhxpoint"
+      copyright="Copyright © 2026 hhxpoint"
+    >
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -1,0 +1,143 @@
+name: Release (SignPath signed)
+
+# 只对版本 tag 发版；未配置 SignPath 时整个任务会被跳过，不会误发未签名 Release。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  signed-release:
+    if: vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 解析并校验版本
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ($ref -notmatch '^v([0-9A-Za-z][0-9A-Za-z._-]*)$') {
+            throw "tag 必须形如 v0.2.1，当前是 $ref"
+          }
+          $version = $Matches[1]
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($pkg -ne $version) {
+            throw "package.json 版本 $pkg 与 tag $ref 不一致；先提交版本号再打 tag"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Release version: $version"
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 单元测试
+        run: npm test
+
+      - name: 构建安装器（未签名）
+        run: npm run dist
+
+      - name: 上传未签名产物给 SignPath
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installers-${{ env.VERSION }}
+          path: |
+            release/Algo-Studio-${{ env.VERSION }}-x64.exe
+            release/Algo-Studio-${{ env.VERSION }}-portable.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 提交 SignPath 签名请求（等待人工批准）
+        id: sign
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: release/signed
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          parameters: |
+            version: "${{ env.VERSION }}"
+
+      - name: 规范化签名产物目录
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release/signed | Out-Null
+          Get-ChildItem release/signed -Recurse -Filter *.exe | ForEach-Object {
+            if ($_.DirectoryName -ne (Resolve-Path release/signed).Path) {
+              Copy-Item $_.FullName (Join-Path (Resolve-Path release/signed).Path $_.Name) -Force
+            }
+          }
+          Get-ChildItem release/signed | Format-Table Name, Length
+
+      - name: 重新生成 latest.yml / SHA256SUMS
+        run: node scripts/make-release-metadata.mjs --version ${{ env.VERSION }} --dir release/signed --out release
+
+      - name: 校验签名
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem release/signed -Filter *.exe
+          if ($files.Count -ne 2) { throw "预期 2 个签名安装器，实际 $($files.Count)" }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            Write-Host "$($file.Name): $($sig.Status)"
+            if ($sig.Status -ne 'Valid') {
+              throw "$($file.Name) 签名无效: $($sig.Status) $($sig.StatusMessage)"
+            }
+          }
+
+      - name: 创建 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v$env:VERSION"
+          $notes = "docs/releases/v$env:VERSION.md"
+          if (!(Test-Path $notes)) { throw "缺少发版说明 $notes" }
+
+          $assets = @(
+            "release/signed/Algo-Studio-$env:VERSION-x64.exe",
+            "release/signed/Algo-Studio-$env:VERSION-portable.exe",
+            "release/latest.yml",
+            "release/SHA256SUMS.txt"
+          )
+          foreach ($asset in $assets) {
+            if (!(Test-Path $asset)) { throw "缺少 Release 附件 $asset" }
+          }
+
+          $existing = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag 已存在，覆盖附件"
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --verify-tag --title $tag --notes-file $notes
+          }
+
+      - name: 输出签名请求链接
+        if: always()
+        run: |
+          echo "Signing request: ${{ steps.sign.outputs.signing-request-web-url }}"

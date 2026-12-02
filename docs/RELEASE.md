@@ -37,7 +37,9 @@ $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
 npm run dist
 ```
 
-## 发版
+## 发版（未签名，本地应急）
+
+> 正式发版优先走下面的「签名发版（SignPath）」；本节只用于本地验证或 SignPath 不可用时的应急。
 
 ```bash
 # 1. 改版本号（package.json 的 version）
@@ -54,6 +56,21 @@ gh release create v0.2.0 \
   --title "v0.2.0" --notes-file docs/releases/v0.2.0.md
 ```
 
+## 签名发版（SignPath）
+
+准备工作和一次性开通见 [CODE_SIGNING.md](CODE_SIGNING.md)。开通后：
+
+1. 改 `package.json` 版本并提交；版本必须与 tag 一致；
+2. 打 `v*` tag 并 push；
+3. `.github/workflows/release-signed.yml` 在 Windows runner 上构建、测试、打包；
+4. 上传未签名安装器到 Actions artifact，提交 SignPath 签名请求；
+5. Approver 在 SignPath 里人工批准；
+6. 下载签名产物，`scripts/make-release-metadata.mjs` 重新生成 `latest.yml` / `SHA256SUMS`；
+7. 校验 `Get-AuthenticodeSignature` 为 `Valid` 后创建 GitHub Release。
+
+签名后的 Release **不需要 blockmap**（签名会改变文件，旧 blockmap 失效）；
+自动更新会全量下载签名安装器。
+
 ## 自动更新
 
 - 更新源：GitHub Releases（`package.json` 的 `build.publish`），应用内只检查、提示，
@@ -67,17 +84,18 @@ gh release create v0.2.0 \
 ## 关于签名
 
 当前产物**没有代码签名证书**，Windows 第一次运行会弹 SmartScreen「已保护你的电脑」，
-点「更多信息 → 仍要运行」即可。安全边界、校验方法和误报处理见 [SECURITY.md](SECURITY.md)。
+点「更多信息 → 仍要运行」即可。安全边界、校验方法和误报处理见 [SECURITY.md](SECURITY.md)，
+SignPath 方案见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
-要消除「未知发布者」必须拿到可信证书：
+`package.json` 里现在是 `build.win.signExecutable: false`：**保留资源/版本信息编辑，只跳过
+electron-builder 自己的签名**。SignPath 是在构建完成后签安装器，所以保持这个设置即可。
 
-1. 购买 OV / EV 代码签名证书，在构建机配置 `CSC_LINK` / `CSC_KEY_PASSWORD`
-   （或 `build.win.certificateFile` / `certificatePassword`）；
-2. 同时**去掉 `package.json` 里的 `build.win.signAndEditExecutable: false`**，
-   否则 electron-builder 会连签名和资源编辑一起跳过；
+如果改用本地证书/云签名：
+
+1. 配置 `CSC_LINK` / `CSC_KEY_PASSWORD`（或 `build.win.certificateFile` / `certificatePassword`）；
+2. 把 `build.win.signExecutable` 设为 `true`；
 3. 重新 `npm run dist`，确认 `latest.yml` 里的安装器哈希已更新。
 
-也可以评估 Azure Trusted Signing 或面向开源项目的 SignPath Foundation；
 签名解决发布者身份，SmartScreen 下载信誉仍需要时间或 EV/托管签名累积。
 
 ## 已知限制
