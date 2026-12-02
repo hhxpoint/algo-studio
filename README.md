@@ -118,3 +118,12 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## License
 
 [MIT](LICENSE)
+
+<!-- project-chart:start -->
+
+## Project Composition
+
+<a href="assets/project-composition.svg"><img src="assets/project-composition.svg" alt="File type composition of hhxpoint/algo-studio" width="100%"></a>
+
+<sub>71 files by type · snapshot 2026-12-02</sub>
+<!-- project-chart:end -->
