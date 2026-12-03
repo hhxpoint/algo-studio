@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { LspManager } from './manager'
+import { bundledPyrightServer } from '../toolchains'
 
-const enabled = process.env['ALGO_LIVE_LSP'] === '1' && Boolean(process.env['ALGO_PYRIGHT_PATH'])
-const root = enabled ? mkdtempSync(join(tmpdir(), 'algo-lsp-py-')) : ''
+const enabled =
+  process.env['ALGO_LIVE_LSP'] === '1' &&
+  (Boolean(process.env['ALGO_PYRIGHT_PATH']) || Boolean(bundledPyrightServer()))
+const root = enabled ? mkdtempSync(join(process.cwd(), '.tmp', 'algo-lsp-py-')) : ''
 const file = enabled ? join(root, 'main.py') : ''
 const content = `data = [1, 2, 3]
 data.ap
@@ -34,7 +36,7 @@ describe.skipIf(!enabled)('pyright 真实联调', () => {
 
     const status = manager.getStatus().find((s) => s.language === 'python')
     expect(status?.state).toBe('ready')
-    expect(status?.command).toContain('pyright')
+    expect(`${status?.command} ${status?.version}`).toMatch(/pyright|bundled/i)
     manager.disposeAll()
   }, 40000)
 })

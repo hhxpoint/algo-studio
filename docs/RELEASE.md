@@ -2,12 +2,12 @@
 
 ## 产物
 
-`npm run dist` 会产出安装包与更新元数据，都落在 `release/`：
+`npm run dist` 先执行 `npm run fetch:toolchains`（首次下载内置编译器，之后跳过），再产出安装包与更新元数据，都落在 `release/`：
 
 | 文件 | 用途 |
 |---|---|
-| `Algo Studio-<版本>-x64.exe` | NSIS 安装包，可选安装目录、建桌面快捷方式 |
-| `Algo Studio-<版本>-portable.exe` | 免安装版，拷走就能用 |
+| `Algo-Studio-<版本>-x64.exe` | NSIS 安装包，可选安装目录、建桌面快捷方式；**推荐**，装一次后启动不再解压 |
+| `Algo-Studio-<版本>-portable.exe` | 免安装版，拷走就能用；每次启动都要解压内置工具链，首启约 1–2 分钟 |
 | `latest.yml` | electron-updater 的版本元数据，**必须上传到 Release** |
 | `Algo Studio-<版本>-x64.exe.blockmap` | 增量更新用；缺了只能全量下载 |
 
@@ -20,8 +20,12 @@
 ## 本地打包
 
 ```bash
+npm run fetch:toolchains   # 首次：w64devkit / Python embed / clangd / pyright
 npm run dist
 ```
+
+`vendor/toolchains` 由 electron-builder 放进 `resources/toolchains`，不提交 Git。
+内置 C++/Python 后安装包会显著变大；Java / Rust 仍依赖本机工具链。
 
 国内网络建议先给 electron-builder 的二进制走镜像（它要去 GitHub 下 NSIS / winCodeSign）：
 

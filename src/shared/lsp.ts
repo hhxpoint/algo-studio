@@ -10,7 +10,7 @@ export interface LspStatus {
   version: string | null
   message: string
   hint: string | null
-  source: 'settings' | 'env' | 'path' | 'common' | null
+  source: 'settings' | 'env' | 'bundled' | 'path' | 'common' | null
 }
 
 export interface LspSettings {

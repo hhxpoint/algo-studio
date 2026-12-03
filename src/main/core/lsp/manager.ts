@@ -21,6 +21,7 @@ import { RpcConnection, RpcResponseError } from './jsonrpc'
 import { clangdArgs, detectServer, resolveGxx, sourceLabel, type DetectedServer } from './servers'
 import { readLspSettings } from './settings'
 import { killTree } from '../runner'
+import { withToolchainPath } from '../toolchains'
 
 const LANGUAGES: LspLanguage[] = ['cpp', 'python']
 const MAX_LSP_FILE_BYTES = 6 * 1024 * 1024
@@ -482,7 +483,7 @@ export class LspManager {
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: {
-          ...this.env,
+          ...withToolchainPath(this.env),
           ...server.env,
           TMP: tempDir,
           TEMP: tempDir,

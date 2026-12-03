@@ -28,3 +28,4 @@ config.local.json
 
 # 本地 registry / 镜像覆盖，不要进仓
 .npmrc
+vendor/

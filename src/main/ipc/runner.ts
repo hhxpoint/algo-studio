@@ -12,7 +12,9 @@ let running = false
 
 function buildDirFor(file: string): string {
   const hash = createHash('sha1').update(file).digest('hex').slice(0, 12)
-  return join(app.getPath('userData'), 'build', hash)
+  // 受限/便携环境可用 ALGO_BUILD_DIR 指到工作区可写目录；正常安装仍用 userData。
+  const base = process.env['ALGO_BUILD_DIR'] || join(app.getPath('userData'), 'build')
+  return join(base, hash)
 }
 
 export interface RunRequest {

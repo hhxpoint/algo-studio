@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { LspManager } from './manager'
@@ -10,7 +9,7 @@ import { LspManager } from './manager'
  *   ALGO_LIVE_LSP=1 ALGO_CLANGD_PATH="...\\clangd.exe" npx vitest run src/main/core/lsp/live.test.ts
  */
 const enabled = process.env['ALGO_LIVE_LSP'] === '1'
-const root = enabled ? mkdtempSync(join(tmpdir(), 'algo-lsp-live-')) : ''
+const root = enabled ? mkdtempSync(join(process.cwd(), '.tmp', 'algo-lsp-live-')) : ''
 const file = enabled ? join(root, 'main.cpp') : ''
 const content = `#include <bits/stdc++.h>
 using namespace std;

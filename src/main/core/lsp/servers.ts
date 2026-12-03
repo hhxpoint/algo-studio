@@ -3,10 +3,11 @@ import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
 import type { LspLanguage, LspSettings } from '../../../shared/lsp'
+import { bundledClangd, bundledGpp, bundledPyrightServer, withToolchainPath } from '../toolchains'
 
 const execFileAsync = promisify(execFile)
 
-export type ServerSource = 'settings' | 'env' | 'path' | 'common'
+export type ServerSource = 'settings' | 'env' | 'bundled' | 'path' | 'common'
 
 export interface DetectedServer {
   language: LspLanguage
@@ -226,11 +227,34 @@ export async function detectServer(
   const pathCommand = language === 'cpp' ? 'clangd' : 'pyright-langserver'
   const candidates = language === 'cpp' ? await clangdCandidates(env) : await pyrightCandidates(env)
 
-  const choices: Array<{ command: string | null; source: ServerSource }> = [
+  const choices: Array<{
+    command: string | null
+    source: ServerSource
+    args?: string[]
+    env?: NodeJS.ProcessEnv
+    version?: string
+  }> = [
     { command: explicit || null, source: 'settings' },
-    { command: envPath || null, source: 'env' },
-    { command: await fromPath(pathCommand), source: 'path' }
+    { command: envPath || null, source: 'env' }
   ]
+
+  if (language === 'cpp') {
+    const builtin = bundledClangd()
+    if (builtin) choices.push({ command: builtin, source: 'bundled' })
+  } else {
+    const builtin = bundledPyrightServer()
+    if (builtin) {
+      choices.push({
+        command: process.execPath,
+        source: 'bundled',
+        args: [builtin, '--stdio'],
+        env: { ELECTRON_RUN_AS_NODE: '1', ...withToolchainPath(env) },
+        version: 'bundled pyright'
+      })
+    }
+  }
+
+  choices.push({ command: await fromPath(pathCommand), source: 'path' })
   for (const candidate of candidates) {
     choices.push({ command: candidate, source: 'common' })
   }
@@ -239,13 +263,17 @@ export async function detectServer(
     if (!choice.command) continue
     if (!(await existsFile(choice.command))) continue
 
-    const args = language === 'python' ? ['--stdio'] : []
-    const version =
-      language === 'cpp'
-        ? await versionOf(choice.command, ['--version'])
-        : await versionOf(choice.command, ['--version'])
+    const args = choice.args ?? (language === 'python' ? ['--stdio'] : [])
+    const version = choice.version ?? (await versionOf(choice.command, ['--version']))
     return {
-      server: { language, command: choice.command, args, source: choice.source, version },
+      server: {
+        language,
+        command: choice.command,
+        args,
+        source: choice.source,
+        version,
+        env: choice.env
+      },
       hint: null
     }
   }
@@ -261,6 +289,9 @@ export async function detectServer(
 export async function resolveGxx(env: NodeJS.ProcessEnv): Promise<string | null> {
   const explicit = env['ALGO_GXX_PATH']?.trim()
   if (explicit && (await existsFile(explicit))) return explicit
+
+  const builtin = bundledGpp()
+  if (builtin) return builtin
 
   const fromEnvPath = await fromPath('g++')
   if (fromEnvPath) return fromEnvPath
@@ -296,6 +327,8 @@ export function sourceLabel(source: ServerSource | null): string {
       return '设置'
     case 'env':
       return '环境变量'
+    case 'bundled':
+      return '内置'
     case 'path':
       return 'PATH'
     case 'common':

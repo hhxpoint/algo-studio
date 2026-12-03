@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { bundledGpp, bundledPython } from './toolchains'
 
 const run = promisify(execFile)
 
@@ -12,13 +13,13 @@ export interface ToolchainInfo {
   command: string
   version?: string
   hint?: string
+  bundled?: boolean
 }
 
 interface Probe {
   id: LangId
   label: string
-  command: string
-  args: string[]
+  candidates: () => string[]
   versionArgs: string[]
   hint: string
 }
@@ -27,60 +28,68 @@ const PROBES: Probe[] = [
   {
     id: 'cpp',
     label: 'C++',
-    command: 'g++',
-    args: ['--version'],
+    candidates: () => [bundledGpp(), 'g++'].filter(Boolean) as string[],
     versionArgs: ['--version'],
-    hint: '未找到 g++。装 MSYS2 后把 C:\\msys64\\ucrt64\\bin 加进 PATH'
+    hint: '未找到 g++。安装包应自带；开发环境请运行 npm run fetch:toolchains'
   },
   {
     id: 'python',
     label: 'Python',
-    command: 'python',
-    args: ['--version'],
+    candidates: () => [bundledPython(), 'python'].filter(Boolean) as string[],
     versionArgs: ['--version'],
-    hint: '未找到 python。装 Python 3 时勾选 Add to PATH'
+    hint: '未找到 Python。安装包应自带；开发环境请运行 npm run fetch:toolchains'
   },
   {
     id: 'java',
     label: 'Java',
-    command: 'javac',
-    args: ['-version'],
+    candidates: () => ['javac'],
     versionArgs: ['-version'],
-    hint: '未找到 javac。装 JDK 17+ 并配置 JAVA_HOME'
+    hint: '未找到 javac。Java 暂需自行安装 JDK 17+ 并配置 JAVA_HOME'
   },
   {
     id: 'rust',
     label: 'Rust',
-    command: 'rustc',
-    args: ['--version'],
+    candidates: () => ['rustc'],
     versionArgs: ['--version'],
-    hint: '未找到 rustc。用 rustup 安装'
+    hint: '未找到 rustc。Rust 暂需自行安装 rustup'
   }
 ]
 
 let cache: ToolchainInfo[] | null = null
 
 async function probe(meta: Probe): Promise<ToolchainInfo> {
-  try {
-    const { stdout, stderr } = await run(meta.command, meta.versionArgs, {
-      timeout: 5000,
-      windowsHide: true
-    })
-    const text = `${stdout}\n${stderr}`.trim()
-    const version = text.split('\n')[0]?.trim().slice(0, 80)
-    return { id: meta.id, label: meta.label, available: true, command: meta.command, version }
-  } catch {
-    return {
-      id: meta.id,
-      label: meta.label,
-      available: false,
-      command: meta.command,
-      hint: meta.hint
+  for (const command of meta.candidates()) {
+    try {
+      const { stdout, stderr } = await run(command, meta.versionArgs, {
+        timeout: 5000,
+        windowsHide: true
+      })
+      const text = `${stdout}\n${stderr}`.trim()
+      const version = text.split('\n')[0]?.trim().slice(0, 80)
+      return {
+        id: meta.id,
+        label: meta.label,
+        available: true,
+        command,
+        version,
+        bundled:
+          (meta.id === 'cpp' && command === bundledGpp()) ||
+          (meta.id === 'python' && command === bundledPython())
+      }
+    } catch {
+      // 试下一个候选
     }
+  }
+  return {
+    id: meta.id,
+    label: meta.label,
+    available: false,
+    command: meta.candidates()[0] ?? meta.id,
+    hint: meta.hint
   }
 }
 
-/** 启动时探一次就够了，用户装完工具链重启应用即可 */
+/** 启动时探一次；内置工具链随安装包发布，用户不需要配 PATH */
 export async function detectToolchains(force = false): Promise<ToolchainInfo[]> {
   if (cache && !force) return cache
   cache = await Promise.all(PROBES.map(probe))

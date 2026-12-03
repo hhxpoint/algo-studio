@@ -131,3 +131,51 @@
   对可执行程序的“可验证信誉”要求仍可能导致被拒；备选 Certum €49/年。
 - 审核通过后：创建 Project、上传 artifact configuration、建 release-signing 策略、
   创建 CI user/API token、配置 GitHub variables/secrets，然后发 v0.2.1 签名版。
+
+## 2026-12-02 · v0.2.1 内置工具链
+
+- 目标：下载即用，不让用户配 PATH / 装 MSYS2 / 装 clangd / pyright。
+- 内置（`vendor/toolchains` → `resources/toolchains`）：
+  - w64devkit 2.11.0（GCC 16.2）C++ 编译器，裁剪掉 cmake/gdb/32 位等，只留 g++/as/ld/include/lib/libexec；
+  - Python 3.12.8 embeddable；
+  - clangd 23.1.0；
+  - pyright 1.1.414（用 Electron 以 Node 模式启动，无需系统 Node）。
+- 代码：
+  - `toolchains.ts` 统一解析内置路径；`toolchain.ts`/`runner.ts` 优先内置，系统工具链兜底；
+  - C++ 改 `-static-libgcc -static-libstdc++`，修复中文用户名/受限目录下 `ld returned 116`；
+  - 编译器/语言服务临时目录放到每个 buildDir 下的 `tmp`；
+  - LSP 状态增加「内置」来源，Pyright 内置入口。
+- 验证：
+  - `runner.test.ts` 内置 g++ 编译 + 运行 AC（5.9s）；
+  - 真实 clangd / pyright live 测试走内置版本，分别拿到 `push_back` / `append`；
+  - 开发版 UI 实测：C++ 样例 `1 2 → 3` 判 `AC · 通过 1033ms`；LSP 面板显示 `C++ clangd 已就绪（内置）`、`Python pyright 待启动（内置）`。
+- 限制：Java / Rust 暂未内置；安装包显著变大。
+
+## 2026-12-03 · v0.2.1 便携版实测与安装包
+
+- 便携版 `Algo-Studio-0.2.1-portable.exe`（176,393,515 字节，SHA256
+  `8b529244d861cbc3158f4c2ec51adf3faf9b0402eb6e782df1c93b2e09718af7`）
+  在用户机器上从 `C:\Users\卒星轩\Downloads` 启动：
+  - LSP 面板显示 `C++ · clangd 已就绪`，路径为
+    `resources\toolchains\clangd\bin\clangd.exe`，版本 clangd 23.1.0，来源「内置」；
+  - `Python · pyright 已就绪`，命令为安装包内的 `Algo Studio.exe`（以 Node 模式启动），
+    版本 `bundled pyright`，来源「内置」；
+  - C++ `a-plus-b.cpp`，样例 `1 2 → 3`：`AC · 通过 948ms`；
+  - Python `a-plus-b.py`，同一组样例：`AC · 通过 286ms`；
+  - 这台机器此前 C++ 报 `collect2.exe: error: ld returned 116`，内置 w64devkit +
+    静态运行库后不再复现。
+- 便携版每次启动都要把约 570MB 工具链解压到临时目录，首启约 2 分钟；
+  慢在 portable 机制，不是应用启动或编译本身。
+- 因此推荐 NSIS 安装版：`Algo-Studio-0.2.1-x64.exe`（222,132,202 字节，SHA256
+  `312ebf153302dba68ec1945048cdac5adc881c78bd389c03a9411e3789510274`），
+  安装一次后启动不再解压。
+- `latest.yml` 已更新为 0.2.1，sha512/size 与安装器一致；blockmap 228K。
+- 安装版实测（默认 per-user 目录
+  `C:\Users\卒星轩\AppData\Local\Programs\Algo Studio`，占用约 986.6MB）：
+  - 安装器走「仅为我安装」流程，未触发 SmartScreen；安装耗时约 5 分钟（Defender 扫描大量头文件）；
+  - 安装后启动直接恢复演示工作区，C++ `a-plus-b.cpp`（期望输出 3）判 `AC · 通过 877ms`；
+  - Python `a-plus-b.py` 判 `AC · 通过 192ms`；
+  - LSP 面板显示 clangd / pyright 均「已就绪」「内置」，路径分别指向安装目录下的
+    `resources\toolchains\clangd\bin\clangd.exe` 与 `Algo Studio.exe`（bundled pyright）。
+- 结论：安装版满足「下载后不配环境直接写题」；便携版适合临时拷走，但首启解压慢。
+- 待办：是否公开发布 v0.2.1（未签名）需确认；SignPath 仍审核中。

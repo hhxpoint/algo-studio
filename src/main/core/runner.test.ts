@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { runOnce } from './runner'
@@ -15,11 +14,21 @@ function hasPython(): boolean {
   }
 }
 
+function hasGpp(): boolean {
+  try {
+    execFileSync('g++', ['--version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
 const enabled = hasPython()
+const cppEnabled = hasGpp()
 const dirs: string[] = []
 
 function workspace(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'algo-studio-test-'))
+  const dir = mkdtempSync(join(process.cwd(), '.tmp', 'algo-studio-test-'))
   dirs.push(dir)
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content, 'utf8')
@@ -86,4 +95,22 @@ describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
     expect(result.status).toBe('RE')
     expect(result.stderr).toContain('炸了')
   }, 20000)
+})
+
+describe.skipIf(!cppEnabled)('runOnce（真实 g++）', () => {
+  it('C++ 静态链接后能编译、运行并判 AC', async () => {
+    const dir = workspace({
+      'a.cpp': '#include <bits/stdc++.h>\nusing namespace std;\nint main(){long long a,b;cin>>a>>b;cout<<a+b<<"\\n";}\n'
+    })
+    const result = await runOnce({
+      file: join(dir, 'a.cpp'),
+      lang: 'cpp',
+      stdin: '3 4\n',
+      expected: '7',
+      buildDir: join(dir, 'build')
+    })
+    expect(result.status).toBe('AC')
+    expect(result.compileOutput).toBe('')
+    expect(result.stdout.trim()).toBe('7')
+  }, 40000)
 })

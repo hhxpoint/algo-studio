@@ -53,9 +53,11 @@ function StatusRow({ language, status, value, busy, onChange }: RowProps) {
                 ? '设置'
                 : status.source === 'env'
                   ? '环境变量'
-                  : status.source === 'path'
-                    ? 'PATH'
-                    : '自动发现'}
+                  : status.source === 'bundled'
+                    ? '内置'
+                    : status.source === 'path'
+                      ? 'PATH'
+                      : '自动发现'}
             </span>
           </>
         ) : (

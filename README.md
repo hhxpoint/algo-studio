@@ -36,8 +36,8 @@
 
 </details>
 
-> 状态：**v0.2.0 已发布**。在 v0.1.0 的题面 → 编辑 → 编译运行 → 同步 GitHub 之上，
-> 接入了 clangd / pyright 语言服务、中文输入法 textarea 路径和自动更新。
+> 状态：**v0.2.0 已发布；v0.2.1 开发中**。v0.2.1 把 C++/Python 编译器、clangd 和 pyright
+> 直接打进安装包，目标是下载后不配任何环境就能写题、编译和补全。
 
 ## 它要解决什么
 
@@ -108,6 +108,17 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 签名范围、申请步骤和验证方式见 [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)。
 
+## 开箱即用（v0.2.1 起）
+
+安装包内置：
+
+- **C++**：w64devkit GCC（g++，含标准库头文件；`-static-libstdc++` 静态运行库，不依赖系统 DLL）；
+- **Python**：Python 3.12 embeddable；
+- **clangd 23.1** 与 **pyright**：语言服务也内置，打开文件即用；
+- **Java / Rust**：暂未内置，需要本机装 JDK / rustup；运行面板会显示提示。
+
+系统里已经装的工具链仍然可用；应用优先用内置版本，避免 PATH 和版本差异。
+
 ## 语言服务
 
 C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地语言服务器：
@@ -126,6 +137,7 @@ C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地
 
 ```bash
 npm install
+npm run fetch:toolchains   # 首次下载内置 GCC/Python/clangd/pyright
 npm run dev        # 开发模式（HMR）
 npm test           # 单元测试 + 子进程集成测试（不联网）
 npm run verify     # 类型检查 + 单测 + 构建 + 冒烟截图，提交前跑这个
@@ -168,8 +180,9 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## 已知限制
 
 - 当前只出 Windows x64，安装包没有代码签名。
+- v0.2.1 安装包因为内置 GCC/Python/clangd/pyright 会明显变大。
 - 自动更新只对安装版启用；免安装版请下载新版本覆盖。
-- 语言服务需要本机装 clangd / pyright；clangd 需要 g++ 才能补全标准库。
+- Java / Rust 仍需本机安装；C++/Python 与它们的语言服务已内置。
 - 运行面板是样例判题，不是交互式终端；需要边跑边输入的程序暂不支持。
 - 中文输入法的组合输入已有自动化回归，候选框在系统输入法下的实际位置仍需实机确认。
 - 新建 C++ 文件后如果补全不完整，在 LSP 面板点一次「重启服务」。

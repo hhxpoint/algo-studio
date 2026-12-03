@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { judgeRun, type RunStatus } from '../../shared/judge'
 import type { LangId } from './toolchain'
+import { bundledGpp, bundledPython, withToolchainPath } from './toolchains'
 
 export interface RunParams {
   file: string
@@ -55,6 +56,7 @@ interface ExecOptions {
   stdin?: string
   timeLimitMs: number
   outputLimitBytes: number
+  env?: NodeJS.ProcessEnv
 }
 
 function execWithLimits(file: string, args: string[], opts: ExecOptions): Promise<ExecResult> {
@@ -69,7 +71,8 @@ function execWithLimits(file: string, args: string[], opts: ExecOptions): Promis
     const child = spawn(file, args, {
       cwd: opts.cwd,
       windowsHide: true,
-      detached: process.platform !== 'win32'
+      detached: process.platform !== 'win32',
+      env: opts.env
     })
 
     const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
@@ -126,7 +129,7 @@ interface Prepared {
   compileFailed: boolean
 }
 
-async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
+async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessEnv): Promise<Prepared> {
   const source = params.file
   const stem = basename(source, extname(source))
   const timeLimitMs = params.timeLimitMs ?? DEFAULT_TIME_LIMIT
@@ -135,10 +138,20 @@ async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
 
   if (params.lang === 'cpp') {
     const exe = join(buildDir, `${stem}.exe`)
+    const gpp = bundledGpp() ?? 'g++'
     const compile = await execWithLimits(
-      'g++',
-      ['-O2', '-std=c++17', '-Wall', '-o', exe, source],
-      { cwd, timeLimitMs: 30000, outputLimitBytes }
+      gpp,
+      [
+        '-O2',
+        '-std=c++17',
+        '-Wall',
+        '-static-libgcc',
+        '-static-libstdc++',
+        '-o',
+        exe,
+        source
+      ],
+      { cwd, timeLimitMs: 30000, outputLimitBytes, env }
     )
     const failed = compile.code !== 0
     return {
@@ -154,7 +167,8 @@ async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
     const compile = await execWithLimits('rustc', ['-O', '-o', exe, source], {
       cwd,
       timeLimitMs: 60000,
-      outputLimitBytes
+      outputLimitBytes,
+      env
     })
     return {
       executable: exe,
@@ -168,7 +182,8 @@ async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
     const compile = await execWithLimits('javac', ['-encoding', 'UTF-8', '-d', buildDir, source], {
       cwd,
       timeLimitMs: 60000,
-      outputLimitBytes
+      outputLimitBytes,
+      env
     })
     return {
       executable: 'java',
@@ -178,9 +193,9 @@ async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
     }
   }
 
-  // python：不编译，直接跑
+  // python：优先用安装包内置的 embeddable Python
   return {
-    executable: 'python',
+    executable: bundledPython() ?? 'python',
     args: ['-X', 'utf8', source],
     compileOutput: '',
     compileFailed: false
@@ -189,8 +204,16 @@ async function prepare(params: RunParams, buildDir: string): Promise<Prepared> {
 
 export async function runOnce(params: RunParams): Promise<RunResult> {
   await fs.mkdir(params.buildDir, { recursive: true })
+  const tempDir = join(params.buildDir, 'tmp')
+  await fs.mkdir(tempDir, { recursive: true })
+  const env = withToolchainPath({
+    ...process.env,
+    TMP: tempDir,
+    TEMP: tempDir,
+    TMPDIR: tempDir
+  })
 
-  const prepared = await prepare(params, params.buildDir)
+  const prepared = await prepare(params, params.buildDir, env)
   if (prepared.compileFailed) {
     return {
       status: 'CE',
@@ -207,7 +230,8 @@ export async function runOnce(params: RunParams): Promise<RunResult> {
     cwd: join(params.buildDir),
     stdin: params.stdin,
     timeLimitMs: params.timeLimitMs ?? DEFAULT_TIME_LIMIT,
-    outputLimitBytes: params.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT
+    outputLimitBytes: params.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT,
+    env
   })
 
   const status = judgeRun({

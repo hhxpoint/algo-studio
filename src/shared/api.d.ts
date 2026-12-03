@@ -51,6 +51,7 @@ export interface ToolchainInfo {
   command: string
   version?: string
   hint?: string
+  bundled?: boolean
 }
 
 export type RunStatus = 'AC' | 'WA' | 'TLE' | 'RE' | 'CE' | 'OK'

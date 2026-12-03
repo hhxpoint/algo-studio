@@ -43,6 +43,12 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_ENV
           Write-Host "Release version: $version"
 
+      - name: 缓存内置工具链
+        uses: actions/cache@v4
+        with:
+          path: vendor/toolchains
+          key: toolchains-w64devkit-2.11.0-python-3.12.8-clangd-23.1.0-pyright-1.1.414
+
       - name: 安装依赖
         run: npm ci
 
