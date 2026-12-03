@@ -178,4 +178,6 @@
   - LSP 面板显示 clangd / pyright 均「已就绪」「内置」，路径分别指向安装目录下的
     `resources\toolchains\clangd\bin\clangd.exe` 与 `Algo Studio.exe`（bundled pyright）。
 - 结论：安装版满足「下载后不配环境直接写题」；便携版适合临时拷走，但首启解压慢。
+- CI：干净检出没有 `.tmp`，`runner.test.ts` 直接 `mkdtemp` 报 ENOENT；`ae75bb2` 在三个
+  真实子进程/LSP 测试里先 `mkdir`，[CI 47025381490](https://github.com/hhxpoint/algo-studio/actions/runs/47025381490) 通过。
 - 待办：是否公开发布 v0.2.1（未签名）需确认；SignPath 仍审核中。
