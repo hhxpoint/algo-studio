@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { runOnce } from './runner'
@@ -28,7 +28,9 @@ const cppEnabled = hasGpp()
 const dirs: string[] = []
 
 function workspace(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(process.cwd(), '.tmp', 'algo-studio-test-'))
+  const base = join(process.cwd(), '.tmp')
+  mkdirSync(base, { recursive: true })
+  const dir = mkdtempSync(join(base, 'algo-studio-test-'))
   dirs.push(dir)
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content, 'utf8')
