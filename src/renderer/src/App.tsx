@@ -8,11 +8,21 @@ import ProblemPanel from './components/ProblemPanel'
 import SyncPanel from './components/SyncPanel'
 import LspPanel from './components/LspPanel'
 import UpdatePanel from './components/UpdatePanel'
+import Splitter from './components/Splitter'
+import ThemePanel from './components/ThemePanel'
 import { useActiveTab, useWorkspace } from './state/store'
 import { useRun } from './state/runStore'
 import { useSync } from './state/syncStore'
 import { useLsp } from './state/lspStore'
 import { useUpdate } from './state/updateStore'
+import { useUi } from './state/uiStore'
+import {
+  DEFAULT_LAYOUT,
+  RUN_MAX,
+  RUN_MIN,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN
+} from './theme/themes'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
 import { basename } from './utils/path'
 import type { LspLocation, LspStatus } from '../../shared/lsp'
@@ -65,6 +75,12 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [palette, setPalette] = useState<PaletteMode>(null)
   const [side, setSide] = useState<'files' | 'oj'>('files')
+  const [themeOpen, setThemeOpen] = useState(false)
+
+  const sidebarWidth = useUi((s) => s.sidebarWidth)
+  const runHeight = useUi((s) => s.runHeight)
+  const setSidebarWidth = useUi((s) => s.setSidebarWidth)
+  const setRunHeight = useUi((s) => s.setRunHeight)
 
   const syncStatus = useSync((s) => s.status)
   const syncOpen = useSync((s) => s.open)
@@ -93,6 +109,26 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 1800)
     return () => clearTimeout(timer)
   }, [toast])
+
+  // 窗口变小后，上次保存的宽度/高度可能已经越界，先钳回来
+  useEffect(() => {
+    const clampLayout = (): void => {
+      const ui = useUi.getState()
+      const sideMax = Math.max(
+        SIDEBAR_MIN,
+        Math.min(SIDEBAR_MAX, window.innerWidth - 420)
+      )
+      if (ui.sidebarWidth > sideMax) ui.setSidebarWidth(sideMax)
+      const runMax = Math.max(
+        RUN_MIN,
+        Math.min(RUN_MAX, window.innerHeight - 36 - 24 - 34 - 150)
+      )
+      if (ui.runHeight > runMax) ui.setRunHeight(runMax)
+    }
+    clampLayout()
+    window.addEventListener('resize', clampLayout)
+    return () => window.removeEventListener('resize', clampLayout)
+  }, [])
 
   const openFolder = useCallback(async () => {
     try {
@@ -343,6 +379,7 @@ export default function App() {
         hint: 'Ctrl+P',
         run: () => setPalette('file')
       },
+      { id: 'appearance', label: '外观与主题…', hint: '拖拽分栏 / 换主题', run: () => setThemeOpen(true) },
       { id: 'lsp-panel', label: '语言服务设置…', run: () => setLspOpen(true) },
       { id: 'lsp-restart', label: '重启语言服务', run: () => void restartLsp() },
       {
@@ -423,7 +460,11 @@ export default function App() {
       </header>
 
       <div className="body">
-        <aside className="sidebar">
+        <aside
+          className="sidebar"
+          style={{ width: sidebarWidth, flexBasis: sidebarWidth }}
+          data-testid="sidebar"
+        >
           <div className="side-tabs">
             <button
               className={`side-tab${side === 'files' ? ' is-active' : ''}`}
@@ -463,6 +504,17 @@ export default function App() {
           )}
         </aside>
 
+        <Splitter
+          orientation="vertical"
+          value={sidebarWidth}
+          min={SIDEBAR_MIN}
+          max={SIDEBAR_MAX}
+          defaultValue={DEFAULT_LAYOUT.sidebarWidth}
+          onChange={setSidebarWidth}
+          label="调整侧栏宽度"
+          testId="splitter-sidebar"
+        />
+
         <main className="main">
           <div className="tabbar-row">
             <Tabs
@@ -492,7 +544,24 @@ export default function App() {
             onOpenLocation={(location) => void openLocation(location)}
             onMessage={notify}
           />
-          <RunPanel canRun={canRun} disabledReason={disabledReason} onRun={() => void runActive()} />
+          {runOpen && (
+            <Splitter
+              orientation="horizontal"
+              value={runHeight}
+              min={RUN_MIN}
+              max={RUN_MAX}
+              defaultValue={DEFAULT_LAYOUT.runHeight}
+              onChange={setRunHeight}
+              label="调整运行面板高度"
+              testId="splitter-run"
+            />
+          )}
+          <RunPanel
+            canRun={canRun}
+            disabledReason={disabledReason}
+            onRun={() => void runActive()}
+            height={runHeight}
+          />
         </main>
       </div>
 
@@ -511,6 +580,14 @@ export default function App() {
               {updateLabel}
             </button>
           )}
+          <button
+            className="sync-badge theme-badge"
+            title="主题、强调色与布局"
+            onClick={() => setThemeOpen(true)}
+            data-testid="theme-badge"
+          >
+            外观
+          </button>
           <button
             className={`sync-badge lsp-badge is-${lspState}`}
             title={lspTitle}
@@ -539,6 +616,7 @@ export default function App() {
       {syncOpen && <SyncPanel onClose={() => setSyncOpen(false)} />}
       {lspOpen && <LspPanel onClose={() => setLspOpen(false)} />}
       {updateOpen && <UpdatePanel onClose={() => setUpdateOpen(false)} />}
+      {themeOpen && <ThemePanel onClose={() => setThemeOpen(false)} />}
 
       <Palette
         open={palette === 'command'}

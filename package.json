@@ -1,6 +1,6 @@
 {
   "name": "algo-studio",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "本地优先的算法刷题客户端：题面直连、本地编译、VSCode 级编辑体验、题解自动同步 GitHub",
   "main": "./out/main/index.js",
   "author": "hhxpoint",

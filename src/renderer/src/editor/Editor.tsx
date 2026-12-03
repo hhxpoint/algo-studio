@@ -3,6 +3,17 @@ import monaco from './monaco-setup'
 import { detectLanguage } from '../utils/language'
 import { lspLanguageForPath, type LspLocation } from '../../../shared/lsp'
 import type { Tab } from '../state/store'
+import { useUi } from '../state/uiStore'
+import { buildMonacoTheme, monacoThemeId } from '../theme/themes'
+
+/** 把当前主题写进 Monaco；主题名带强调色，换色时能强制重绘 */
+function applyMonacoTheme(): string {
+  const { themeId, accent } = useUi.getState()
+  const id = monacoThemeId(themeId, accent)
+  monaco.editor.defineTheme(id, buildMonacoTheme(themeId, accent))
+  monaco.editor.setTheme(id)
+  return id
+}
 
 interface Props {
   tabs: Tab[]
@@ -51,6 +62,9 @@ export default function Editor({
   const scheduleSyncRef = useRef<(path: string, value: string) => void>(() => {})
   const syncTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
+  const themeId = useUi((s) => s.themeId)
+  const accent = useUi((s) => s.accent)
+
   // 回调放 ref，避免因 props 变化重建命令
   const cbRef = useRef({ onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage })
   cbRef.current = { onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage }
@@ -60,7 +74,7 @@ export default function Editor({
     if (!host) return
 
     const editor = monaco.editor.create(host, {
-      theme: 'algo-dark',
+      theme: applyMonacoTheme(),
       automaticLayout: false,
       fontSize: 14,
       lineHeight: 24,
@@ -195,6 +209,11 @@ export default function Editor({
       editorRef.current = null
     }
   }, [])
+
+  // 换主题 / 换强调色：界面 CSS 和 Monaco 一起切换
+  useEffect(() => {
+    applyMonacoTheme()
+  }, [themeId, accent])
 
   // 关闭的标签要把模型一起释放，否则重新打开会读到旧的（可能是脏的）缓冲区
   useEffect(() => {

@@ -14,9 +14,10 @@ interface Props {
   canRun: boolean
   disabledReason: string | null
   onRun: () => void
+  height: number
 }
 
-export default function RunPanel({ canRun, disabledReason, onRun }: Props) {
+export default function RunPanel({ canRun, disabledReason, onRun, height }: Props) {
   const open = useRun((s) => s.open)
   const stdin = useRun((s) => s.stdin)
   const expected = useRun((s) => s.expected)
@@ -35,7 +36,11 @@ export default function RunPanel({ canRun, disabledReason, onRun }: Props) {
       : null
 
   return (
-    <section className="runpanel" data-testid="runpanel">
+    <section
+      className="runpanel"
+      style={{ height, flexBasis: height }}
+      data-testid="runpanel"
+    >
       <header className="runpanel-head">
         <button
           className="primary-btn run-btn"

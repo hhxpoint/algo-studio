@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
@@ -107,6 +107,36 @@ async function captureToFile(
 }
 
 /** 渲染进程一旦抛错，冒烟必须失败，而不是截一张“看起来正常”的空图 */
+/** 主题切换时同步原生窗口底色和标题栏按钮颜色，避免亮色主题右上角还是黑块 */
+function registerWindowChromeIpc(): void {
+  ipcMain.handle('ui:window-chrome', (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') return
+    const chrome = input as { background?: unknown; symbol?: unknown }
+    if (
+      typeof chrome.background !== 'string' ||
+      !/^#[0-9a-f]{6}$/i.test(chrome.background) ||
+      typeof chrome.symbol !== 'string' ||
+      !/^#[0-9a-f]{6}$/i.test(chrome.symbol)
+    ) {
+      return
+    }
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.setBackgroundColor(chrome.background)
+      if (process.platform === 'win32') {
+        try {
+          win.setTitleBarOverlay({
+            color: chrome.background,
+            symbolColor: chrome.symbol,
+            height: 36
+          })
+        } catch {
+          // 极旧版本 Electron 没有这个 API；保留默认标题栏颜色
+        }
+      }
+    }
+  })
+}
+
 function runSmokeTest(win: BrowserWindow): void {
   const wc = win.webContents as unknown as NodeJS.EventEmitter & {
     capturePage: () => Promise<{ toPNG: () => Buffer }>
@@ -193,8 +223,135 @@ function runSmokeTest(win: BrowserWindow): void {
 
         // 基础现场截图先落盘：后面的 LSP / IME 步骤会改变编辑器状态，
         // 这里保证 smoke.png 始终是“打开文件后的稳定画面”。
+        const layoutInfo = (await wc.executeJavaScript(`(() => {
+          const size = (el) => el ? {
+            w: Math.round(el.getBoundingClientRect().width),
+            h: Math.round(el.getBoundingClientRect().height),
+            display: getComputedStyle(el).display
+          } : null
+          return {
+            window: window.innerWidth,
+            host: size(document.querySelector('.editor-host')),
+            surface: size(document.querySelector('.editor-surface')),
+            monaco: size(document.querySelector('.monaco-editor')),
+            minimap: size(document.querySelector('.minimap'))
+          }
+        })()`)) as { monaco?: { w: number } | null }
+        console.log(`[smoke] layout: ${JSON.stringify(layoutInfo)}`)
+        if (!layoutInfo.monaco || layoutInfo.monaco.w <= 0) {
+          rendererError ??= '编辑器没有拿到有效宽度'
+        }
         await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke.png'))
         console.log('[smoke] captured out/smoke.png')
+
+        // 外观：主题面板、主题/强调色切换、分栏条键盘调整
+        if (process.env['ALGO_SMOKE_UI'] === '1') {
+          console.log('[smoke] step: 外观面板')
+          const openedTheme = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="theme-badge"]'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+          const themeInfo = (await wc.executeJavaScript(`(() => ({
+            panel: Boolean(document.querySelector('[data-testid="theme-panel"]')),
+            cards: document.querySelectorAll('.theme-card').length,
+            theme: document.documentElement.dataset.theme
+          }))()`)) as { panel: boolean; cards: number; theme: string }
+          console.log(`[smoke] 外观面板: ${JSON.stringify(themeInfo)}（入口 ${openedTheme}）`)
+          if (!themeInfo.panel || themeInfo.cards < 5) rendererError ??= '外观面板或主题卡片没有渲染'
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-dawn"]')?.click()`
+          )
+          await sleep(500)
+          const dawnTheme = (await wc.executeJavaScript(
+            `document.documentElement.dataset.theme`
+          )) as string
+          console.log(`[smoke] 切到亮色主题: ${dawnTheme}`)
+          if (dawnTheme !== 'dawn') rendererError ??= '主题切换没有落到 documentElement'
+
+          const dawnAccent = (await wc.executeJavaScript(
+            `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`
+          )) as string
+          const monacoBg = (await wc.executeJavaScript(
+            `getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor`
+          )) as string
+          console.log(`[smoke] 亮色主题强调色: ${dawnAccent}，Monaco 底色: ${monacoBg}`)
+          if (monacoBg !== 'rgb(246, 247, 249)') {
+            rendererError ??= `Monaco 没有跟随亮色主题（${monacoBg}）`
+          }
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-theme.png'))
+          console.log('[smoke] captured out/smoke-theme.png')
+
+          const customAccent = (await wc.executeJavaScript(`(() => {
+            const dot = document.querySelectorAll('.accent-dot')[2]
+            if (!dot) return ''
+            dot.click()
+            return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+          })()`)) as string
+          console.log(`[smoke] 自定义强调色: ${customAccent}`)
+          if (!/^#/.test(customAccent)) rendererError ??= '强调色没有写入 CSS 变量'
+
+          // 回到默认主题并关闭面板，避免影响后续截图
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-midnight"]')?.click()`
+          )
+          await wc.executeJavaScript(
+            `document.querySelector('.accent-auto')?.click()`
+          )
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-reset-layout"]')?.click()`
+          )
+          await sleep(300)
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-panel"] .sync-head .ghost-btn')?.click()`
+          )
+
+          // 侧栏分栏条：指针拖动和键盘都应改变宽度，双击复位
+          const sidebarBefore = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('[data-testid="splitter-sidebar"]')
+            if (!el) return false
+            el.dispatchEvent(new PointerEvent('pointerdown', {
+              bubbles: true, button: 0, pointerId: 1, clientX: 271, clientY: 300
+            }))
+            el.dispatchEvent(new PointerEvent('pointermove', {
+              bubbles: true, pointerId: 1, clientX: 340, clientY: 300
+            }))
+            return true
+          })()`)
+          await sleep(350)
+          const sidebarAfter = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏指针拖动: ${sidebarBefore} -> ${sidebarAfter}`)
+          if (sidebarAfter <= sidebarBefore) rendererError ??= '侧栏分栏条没有响应指针拖动'
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 340, clientY: 300 }))`
+          )
+          await sleep(200)
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`
+          )
+          await sleep(250)
+          const sidebarKeyboard = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏键盘: ${sidebarAfter} -> ${sidebarKeyboard}`)
+          if (sidebarKeyboard <= sidebarAfter) rendererError ??= '侧栏分栏条没有响应键盘'
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`
+          )
+          await sleep(250)
+          const sidebarReset = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏复位: ${sidebarReset}`)
+          if (Math.abs(sidebarReset - 268) > 1) rendererError ??= '双击分栏条没有恢复默认宽度'
+        }
 
         // 语言服务：假服务器走真实 IPC 和 Monaco 提供器，验证补全 / 悬停 / 跳转 / 状态面板
         if (process.env['ALGO_SMOKE_LSP'] === '1') {
@@ -440,6 +597,30 @@ function runSmokeTest(win: BrowserWindow): void {
 
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-run.png'))
           console.log('[smoke] captured out/smoke-run.png')
+
+          if (process.env['ALGO_SMOKE_UI'] === '1') {
+            const runBefore = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            await wc.executeJavaScript(
+              `document.querySelector('[data-testid="splitter-run"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`
+            )
+            await sleep(250)
+            const runAfter = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            console.log(`[smoke] 运行面板高度: ${runBefore} -> ${runAfter}`)
+            if (runAfter <= runBefore) rendererError ??= '运行面板分栏条没有响应键盘'
+            await wc.executeJavaScript(
+              `document.querySelector('[data-testid="splitter-run"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`
+            )
+            await sleep(250)
+            const runReset = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            console.log(`[smoke] 运行面板复位: ${runReset}`)
+            if (Math.abs(runReset - 248) > 1) rendererError ??= '双击运行面板分栏条没有恢复默认高度'
+          }
         }
         // 同步设置面板：只需要能打开并渲染（真推送由 live.test.ts 覆盖）
         if (process.env['ALGO_SMOKE_SYNC'] === '1') {
@@ -537,6 +718,7 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     app.setAppUserModelId('com.hhxpoint.algostudio')
     Menu.setApplicationMenu(null)
+    registerWindowChromeIpc()
     registerWorkspaceIpc()
     registerSessionIpc()
     registerRunnerIpc()

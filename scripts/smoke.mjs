@@ -70,6 +70,7 @@ const env = {
   ALGO_SMOKE_SYNC: process.env.ALGO_SMOKE_SYNC ?? '1',
   ALGO_SMOKE_LSP: process.env.ALGO_SMOKE_LSP ?? '1',
   ALGO_SMOKE_IME: process.env.ALGO_SMOKE_IME ?? '1',
+  ALGO_SMOKE_UI: process.env.ALGO_SMOKE_UI ?? '1',
   ALGO_DISABLE_UPDATE: process.env.ALGO_DISABLE_UPDATE ?? '1',
   ALGO_LSP_FAKE_SERVER:
     process.env.ALGO_LSP_FAKE_SERVER ??

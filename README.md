@@ -36,8 +36,8 @@
 
 </details>
 
-> 状态：**v0.2.0 已发布；v0.2.1 开发中**。v0.2.1 把 C++/Python 编译器、clangd 和 pyright
-> 直接打进安装包，目标是下载后不配任何环境就能写题、编译和补全。
+> 状态：**v0.2.0 已发布；v0.2.2 开发中**。v0.2.2 把 C++/Python 编译器、clangd 和 pyright
+> 直接打进安装包，并加入可拖拽分栏与多主题外观：下载后不配环境就能写题、编译和补全。
 
 ## 它要解决什么
 
@@ -46,6 +46,7 @@
 Algo Studio 把这一串收进一个窗口：
 
 - 左边题库，中间题面，右边代码，编译结果和样例对比在同屏
+- 文件树、编辑器、运行面板都能拖动调整；5 套主题和可自定义的强调色
 - 每题一个目录，题面、代码、元信息、通过状态一起落盘
 - 后台定时 commit + push 到你的 GitHub，换台电脑接着刷
 - **不依赖任何自建服务器**：只有拉题面、同步 GitHub 时才联网；语言服务由本机安装的 clangd / pyright 提供
@@ -119,6 +120,15 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 系统里已经装的工具链仍然可用；应用优先用内置版本，避免 PATH 和版本差异。
 
+## 外观
+
+状态栏右侧「外观」打开设置：
+
+- **可拖拽分栏**：文件树宽度、运行面板高度都能拖；双击分隔线恢复默认，方向键可微调（Shift 加速），尺寸会记住；
+- **5 套主题**：深海、石墨、北境、玫瑰暮色、晨光（亮色）；
+- **强调色**：跟随主题，或从 8 种预设里选，也可以直接用取色器自定义；
+- 界面和 Monaco 代码高亮同步换色。
+
 ## 语言服务
 
 C++ 和 Python 的补全、悬停、诊断、F12 / Ctrl+Click 跳转都走本地语言服务器：
@@ -176,11 +186,12 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 - [x] **M4 同步** —— GitHub REST API 建 commit（不走 git 协议）、按 blob 哈希增量、增删改都已验、定时器 + 状态栏
 - [x] **M5 语言智能** —— 竞赛片段补全 + clangd / pyright（补全、悬停、诊断、F12 / Ctrl+Click 跳转）
 - [x] **M6 分发** —— electron-builder 出 NSIS 安装包 + 免安装版；electron-updater 自动检查/下载/安装
+- [x] **M7 外观** —— 可拖拽分栏、布局记忆、5 套主题、强调色与 Monaco 联动
 
 ## 已知限制
 
 - 当前只出 Windows x64，安装包没有代码签名。
-- v0.2.1 安装包因为内置 GCC/Python/clangd/pyright 会明显变大。
+- v0.2.2 安装包因为内置 GCC/Python/clangd/pyright 会明显变大。
 - 自动更新只对安装版启用；免安装版请下载新版本覆盖。
 - Java / Rust 仍需本机安装；C++/Python 与它们的语言服务已内置。
 - 运行面板是样例判题，不是交互式终端；需要边跑边输入的程序暂不支持。

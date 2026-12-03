@@ -10,6 +10,7 @@ const api = {
   getRoot: () => ipcRenderer.invoke('workspace:root'),
   loadSession: () => ipcRenderer.invoke('session:load'),
   saveSession: (data: unknown) => ipcRenderer.invoke('session:save', data),
+  setWindowChrome: (chrome: unknown) => ipcRenderer.invoke('ui:window-chrome', chrome),
   detectToolchains: () => ipcRenderer.invoke('runner:toolchains'),
   runProgram: (req: unknown) => ipcRenderer.invoke('runner:run', req),
   ojSearch: (oj: string, keyword: string) => ipcRenderer.invoke('oj:search', oj, keyword),

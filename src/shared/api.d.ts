@@ -129,6 +129,7 @@ declare global {
       getRoot: () => Promise<string | null>
       loadSession: () => Promise<SessionData | null>
       saveSession: (data: SessionData) => Promise<void>
+      setWindowChrome: (chrome: { background: string; symbol: string }) => Promise<void>
       detectToolchains: () => Promise<ToolchainInfo[]>
       runProgram: (req: RunRequest) => Promise<RunResult>
       ojSearch: (oj: OjId, keyword: string) => Promise<ProblemBrief[]>
