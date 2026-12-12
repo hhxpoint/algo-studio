@@ -1,14 +1,14 @@
 # 安全与校验
 
 > 作者：黄瀚轩（GitHub `hhxpoint`）
-> 适用版本：v0.2.0
+> 适用版本：v0.3.0
 
 ## 当前签名状态
 
-v0.2.0 的安装包**没有代码签名证书**，electron-builder 在构建时会跳过签名：
+v0.3.0 的安装包**没有代码签名证书**，electron-builder 在构建时会跳过签名：
 
 ```text
-no code signing certificate configured, signing is skipped
+file signing skipped via signExecutable configuration  file=release\win-unpacked\Algo Studio.exe
 ```
 
 因此 Windows SmartScreen 会显示「未知发布者」或「Windows 已保护你的电脑」。
@@ -19,16 +19,16 @@ no code signing certificate configured, signing is skipped
 每个 Release 都附带 `SHA256SUMS.txt`。下载后在本机核对：
 
 ```powershell
-Get-FileHash .\Algo-Studio-0.2.0-x64.exe -Algorithm SHA256
-Get-FileHash .\Algo-Studio-0.2.0-portable.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.3.0-x64.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.3.0-portable.exe -Algorithm SHA256
 ```
 
-v0.2.0 的 SHA256：
+v0.3.0 的 SHA256：
 
 | 文件 | SHA256 |
 |---|---|
-| `Algo-Studio-0.2.0-x64.exe` | `e7a8dbe3a537646f1011a1e851ac272542c0f5082a23b1c5763401e595bcac87` |
-| `Algo-Studio-0.2.0-portable.exe` | `6b05db698355e0dd4bb6f4b2e2a5917cfed9d0c9200f1085f13b774346c99fba` |
+| `Algo-Studio-0.3.0-x64.exe` | `f52dfaf8f273cedf2142811c9da3b7ab0c5a032b03bf97f01830d3e2cadf530b` |
+| `Algo-Studio-0.3.0-portable.exe` | `4963e849039cb593d43d55b5f388b85708b61d70e47af1be3f36ce972a0f1459` |
 
 GitHub 也会为每个上传的资产计算服务器端 digest，可在 Release 资产详情里看到；
 它与上面的值一致，说明下载到的文件与发布时上传的文件相同。
