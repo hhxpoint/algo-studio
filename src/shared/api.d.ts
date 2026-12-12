@@ -64,6 +64,9 @@ export interface RunResult {
   exitCode: number | null
   timeMs: number
   truncated: boolean
+  compileMs?: number
+  runMs?: number
+  cached?: boolean
 }
 
 export interface RunRequest {
@@ -127,6 +130,7 @@ declare global {
       readFile: (target: string) => Promise<FileContent>
       writeFile: (target: string, content: string) => Promise<SaveResult>
       getRoot: () => Promise<string | null>
+      onTreeChanged: (handler: () => void) => () => void
       loadSession: () => Promise<SessionData | null>
       saveSession: (data: SessionData) => Promise<void>
       setWindowChrome: (chrome: { background: string; symbol: string }) => Promise<void>

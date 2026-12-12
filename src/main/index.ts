@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
-import { registerWorkspaceIpc, openWorkspace } from './ipc/workspace'
+import { registerWorkspaceIpc, openWorkspace, stopWorkspaceWatcher } from './ipc/workspace'
 import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
@@ -729,19 +729,22 @@ if (!gotLock) {
     await loadSettings()
     startScheduler()
 
-    // 启动时预置工作区：冒烟测试用它注入 fixture，其余情况恢复上次目录
+    // 启动时预置工作区：先授权目录并并行扫描，窗口不用等文件树读完才出现
     const presetDir = process.env['ALGO_OPEN_DIR']
     const restoreDir = presetDir ?? (await readSession())?.root ?? null
-    if (restoreDir) {
-      try {
-        await openWorkspace(restoreDir)
-        console.log(`[workspace] 已打开目录: ${restoreDir}`)
-      } catch (err) {
-        console.error(`[workspace] 目录打开失败: ${String(err)}`)
-      }
-    }
+    const restoring = restoreDir
+      ? openWorkspace(restoreDir)
+          .then(() => {
+            console.log(`[workspace] 已打开目录: ${restoreDir}`)
+          })
+          .catch((err) => {
+            console.error(`[workspace] 目录打开失败: ${String(err)}`)
+          })
+      : null
 
     createWindow()
+
+    if (restoring) await restoring
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -749,6 +752,7 @@ if (!gotLock) {
   })
 
   app.on('before-quit', () => {
+    stopWorkspaceWatcher()
     disposeLsp()
   })
 

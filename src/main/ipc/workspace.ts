@@ -1,5 +1,5 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
-import { promises as fs } from 'node:fs'
+import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import * as path from 'node:path'
 
@@ -8,6 +8,8 @@ const IGNORED = new Set([
   '.git',
   'dist',
   'out',
+  'release',
+  'build',
   '.vite',
   '.cache',
   '__pycache__',
@@ -93,12 +95,64 @@ async function readTree(dir: string, depth: number, counter: { n: number }): Pro
 }
 
 let lastTree: TreeNode[] = []
+let treePromise: Promise<TreeNode[]> | null = null
+let watcher: FSWatcher | null = null
+let notifyTimer: ReturnType<typeof setTimeout> | null = null
+
+function shouldIgnoreWatch(rel: string): boolean {
+  const parts = rel.replace(/\\/g, '/').split('/')
+  return parts.some((part) => !part || part.startsWith('.') || IGNORED.has(part))
+}
+
+function broadcastTreeChanged(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('workspace:tree-changed')
+  }
+}
+
+function scheduleTreeChanged(): void {
+  if (notifyTimer) clearTimeout(notifyTimer)
+  notifyTimer = setTimeout(() => {
+    notifyTimer = null
+    broadcastTreeChanged()
+  }, 350)
+}
+
+function startWatcher(root: string): void {
+  stopWorkspaceWatcher()
+  try {
+    watcher = watch(root, { recursive: true }, (_event, filename) => {
+      const rel = typeof filename === 'string' ? filename : String(filename ?? '')
+      if (rel && shouldIgnoreWatch(rel)) return
+      scheduleTreeChanged()
+    })
+    watcher.on('error', () => stopWorkspaceWatcher())
+  } catch {
+    // 某些网络盘 / 受限目录不支持递归监听：退化成手动刷新，不影响其它功能
+    watcher = null
+  }
+}
+
+export function stopWorkspaceWatcher(): void {
+  if (notifyTimer) {
+    clearTimeout(notifyTimer)
+    notifyTimer = null
+  }
+  watcher?.close()
+  watcher = null
+}
 
 /** 打开一个工作区：授权根、生成文件树、缓存。对话框与「恢复上次目录」共用这一条路径。 */
 export async function openWorkspace(dir: string): Promise<{ root: string; name: string; tree: TreeNode[] }> {
-  allowedRoot = path.resolve(dir)
-  lastTree = await readTree(allowedRoot, 0, { n: 0 })
-  return { root: allowedRoot, name: path.basename(allowedRoot), tree: lastTree }
+  const root = path.resolve(dir)
+  allowedRoot = root
+  startWatcher(root)
+  // 根目录在扫描前就已授权：窗口可以立刻启动，渲染进程的 getRoot 不会拿到 null
+  const pending = readTree(root, 0, { n: 0 })
+  treePromise = pending
+  lastTree = await pending
+  if (treePromise === pending) treePromise = null
+  return { root, name: path.basename(root), tree: lastTree }
 }
 
 export function registerWorkspaceIpc(): void {
@@ -114,6 +168,12 @@ export function registerWorkspaceIpc(): void {
 
   ipcMain.handle('workspace:tree', async () => {
     if (!allowedRoot) return []
+    if (treePromise) {
+      const pending = treePromise
+      lastTree = await pending
+      if (treePromise === pending) treePromise = null
+      return lastTree
+    }
     lastTree = await readTree(allowedRoot, 0, { n: 0 })
     return lastTree
   })

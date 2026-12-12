@@ -8,6 +8,11 @@ const api = {
   writeFile: (target: string, content: string) =>
     ipcRenderer.invoke('workspace:write', target, content),
   getRoot: () => ipcRenderer.invoke('workspace:root'),
+  onTreeChanged: (handler: () => void) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('workspace:tree-changed', listener)
+    return () => ipcRenderer.removeListener('workspace:tree-changed', listener)
+  },
   loadSession: () => ipcRenderer.invoke('session:load'),
   saveSession: (data: unknown) => ipcRenderer.invoke('session:save', data),
   setWindowChrome: (chrome: unknown) => ipcRenderer.invoke('ui:window-chrome', chrome),
