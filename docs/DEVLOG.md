@@ -259,3 +259,20 @@
   - 文件树监听在部分网络盘不可用，已退化为「⟳ 手动刷新」；
   - 编译缓存只按内容与参数复用，不做过期清理之外的容量管理；
   - 光标位置停止移动 1s 后落盘；如果最后一秒内直接强杀进程，恢复的是上一次记录的位置。
+
+## 2026-12-13 · v0.3.0 发布
+
+- 本地出包（Windows x64，Node 24.22.1，electron-builder 26.18.0）：
+  - `Algo-Studio-0.3.0-x64.exe` 222,223,267 B，
+    SHA256 `f52dfaf8f273cedf2142811c9da3b7ab0c5a032b03bf97f01830d3e2cadf530b`；
+  - `Algo-Studio-0.3.0-portable.exe` 176,485,395 B，
+    SHA256 `4963e849039cb593d43d55b5f388b85708b61d70e47af1be3f36ce972a0f1459`；
+  - `latest.yml` 与 `SHA256SUMS.txt` 由 `scripts/make-release-metadata.mjs` 重新生成。
+- 内置工具链直接复用已发布 0.2.2 的 vendor 目录（`fs.cpSync` 规避中文用户名下
+  robocopy 路径损坏），确认 `mingw64/bin/g++.exe`、`python/python.exe`、
+  `clangd/bin/clangd.exe`、`pyright/langserver.index.js` 四个标记都进了安装包。
+- 打包踩坑：electron-builder 走 GitHub 下载 Electron 41.7.1 时 600s 超时；
+  设置 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror 后
+  命中本地缓存。portable 的第二次 7z 压缩较慢，单独跑 `--win portable` 完成。
+- Release 作为 Latest 发布后，v0.2.2 及更早客户端因 Latest Release 停在 v0.2.0，
+  仍会显示「已是最新」，需要手动安装一次；从 v0.3.0 起自动更新恢复。

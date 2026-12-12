@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-v0.2.0-2f6feb)
+![status](https://img.shields.io/badge/status-v0.3.0-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -36,8 +36,8 @@
 
 </details>
 
-> 状态：**v0.2.0 已发布；v0.3.0 开发中**。v0.3.0 的主线是「丝滑」：逐键整树重渲染、
-> 每次运行都重编译、启动等文件树、外部改动不刷新这些卡顿点都已处理；
+> 状态：**v0.3.0「丝滑」已发布**。这一版专门处理「能跑但不够顺手」：打字不进 React 状态、
+> C++ 编译按内容缓存、启动与文件树扫描并行、外部改动自动刷新；
 > 编译器和语言服务仍然内置，下载后不配环境就能写题。
 
 ## 它要解决什么
@@ -77,21 +77,22 @@ Algo Studio 把这一串收进一个窗口：
 
 从 [Releases](https://github.com/hhxpoint/algo-studio/releases) 下载：
 
-- `Algo-Studio-0.2.0-x64.exe` —— 安装版（可选目录、建快捷方式）
-- `Algo-Studio-0.2.0-portable.exe` —— 免安装版，拷走就能用
+- `Algo-Studio-0.3.0-x64.exe` —— 安装版（可选目录、建快捷方式）
+- `Algo-Studio-0.3.0-portable.exe` —— 免安装版，拷走就能用
 
-> 自动更新从 v0.2.0 开始启用；v0.1.0 用户需要手动安装这一次。
+> 自动更新从 v0.2.0 起可用；本地 v0.2.2 会显示「已是最新」，需要手动安装一次 v0.3.0，
+> 之后的新版本才会由客户端自动推送。
 > 目前没有代码签名证书，Windows 首次运行会弹 SmartScreen「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
 
 打包细节见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 安全与校验
 
-v0.2.0 的安装包**没有代码签名**，SmartScreen 会显示「未知发布者」/「Windows 已保护你的电脑」，
+v0.3.0 的安装包**没有代码签名**，SmartScreen 会显示「未知发布者」/「Windows 已保护你的电脑」，
 这是未签名程序的预期行为，不等于检测到病毒。每个 Release 都附带 `SHA256SUMS.txt`：
 
 ```powershell
-Get-FileHash .\Algo-Studio-0.2.0-x64.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.3.0-x64.exe -Algorithm SHA256
 ```
 
 把结果与 Release 里的校验和对照；GitHub 资产详情里的服务器端 digest 也应一致。
@@ -211,7 +212,7 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 ## 已知限制
 
 - 当前只出 Windows x64，安装包没有代码签名。
-- v0.2.2 安装包因为内置 GCC/Python/clangd/pyright 会明显变大。
+- v0.3.0 安装包因为内置 GCC/Python/clangd/pyright 会明显变大。
 - 自动更新只对安装版启用；免安装版请下载新版本覆盖。
 - Java / Rust 仍需本机安装；C++/Python 与它们的语言服务已内置。
 - 运行面板是样例判题，不是交互式终端；需要边跑边输入的程序暂不支持。
