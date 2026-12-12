@@ -54,12 +54,15 @@ clangd / pyright-langserver（本机子进程）
 
 做法：
 
-1. 启动前扫描工作区 C/C++ 文件（最多 3000 个，忽略 `node_modules`/`out` 等）。
-2. 生成到 `userData/lsp/clangd-<hash>/compile_commands.json`，命令为
-   `"<g++>" -std=c++17 -fsyntax-only "<file>"`。
-3. 启动 clangd 时传 `--compile-commands-dir=<dir> --query-driver=<g++>`。
-4. clangd 用 `g++ -E -v` 提取系统头文件路径；PCH 临时目录指向 `userData/lsp/tmp`。
-5. 新建文件后更新数据库；极端情况下用户在面板点「重启服务」。
+1. 优先读 `userData/lsp/clangd-<hash>/compile_commands.json` 缓存，秒开；
+   缓存不存在时才扫描工作区 C/C++ 文件（最多 3000 个，忽略 `node_modules`/`out` 等）。
+2. 数据库命令为 `"<g++>" -std=c++17 -fsyntax-only "<file>"`，
+   启动 clangd 时传 `--compile-commands-dir=<dir> --query-driver=<g++>`。
+3. clangd 用 `g++ -E -v` 提取系统头文件路径；PCH 临时目录指向 `userData/lsp/tmp`。
+4. 命中缓存时 1.5s 后在后台重新扫描校对，差异只写一次盘，不阻塞会话。
+5. 新建/修改文件时只追加一条记录；写入串行化，先写 `.tmp` 再原子 rename，
+   避免 clangd 监听时读到半个 JSON。
+6. 编译数据库模块由单测覆盖：目录过滤、数量上限、命令引号、落盘往返、损坏回退。
 
 > 启动早期日志里的 `System include extraction: driver clang not found in PATH`
 > 是编译数据库加载前的 fallback 探测，不影响后续结果，可以忽略。

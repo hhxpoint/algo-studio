@@ -18,6 +18,13 @@ import type {
 } from '../../../shared/lsp'
 import { LSP_LABEL, lspLanguageForPath } from '../../../shared/lsp'
 import { RpcConnection, RpcResponseError } from './jsonrpc'
+import {
+  entriesFor,
+  readCompileDb,
+  scanCppFiles,
+  writeCompileDb,
+  type CompileEntry
+} from './compile-db'
 import { clangdArgs, detectServer, resolveGxx, sourceLabel, type DetectedServer } from './servers'
 import { readLspSettings } from './settings'
 import { killTree } from '../runner'
@@ -25,21 +32,6 @@ import { withToolchainPath } from '../toolchains'
 
 const LANGUAGES: LspLanguage[] = ['cpp', 'python']
 const MAX_LSP_FILE_BYTES = 6 * 1024 * 1024
-const MAX_COMPILE_DB_FILES = 3000
-const IGNORED_DIRS = new Set([
-  'node_modules',
-  '.git',
-  'out',
-  'release',
-  'dist',
-  '.vite',
-  '.cache',
-  '.tmp',
-  '__pycache__',
-  '.idea',
-  '.vs',
-  'build'
-])
 
 export interface LspManagerOptions {
   root: () => string | null
@@ -74,6 +66,9 @@ interface Session {
   readyTimer: NodeJS.Timeout | null
   dbDir: string | null
   dbFiles: Set<string>
+  dbEntries: CompileEntry[]
+  dbQueue: Promise<void>
+  needsDbRefresh: boolean
   gxx: string | null
   completionSettled: boolean
   closing: boolean
@@ -147,8 +142,9 @@ function hoverText(contents: unknown): string | null {
   return null
 }
 
-function quoteArg(file: string): string {
-  return `"${file.replace(/"/g, '\\"')}"`
+/** Windows 下路径大小写不敏感，Set 查找统一用小写 */
+function dbKey(file: string): string {
+  return process.platform === 'win32' ? file.toLowerCase() : file
 }
 
 /**
@@ -171,35 +167,6 @@ function spawnServer(
     }) as ChildProcessWithoutNullStreams
   }
   return spawn(command, args, options) as ChildProcessWithoutNullStreams
-}
-
-async function listCppFiles(root: string): Promise<string[]> {
-  const out: string[] = []
-  const stack = [root]
-  while (stack.length > 0 && out.length < MAX_COMPILE_DB_FILES) {
-    const dir = stack.pop() as string
-    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      if (out.length >= MAX_COMPILE_DB_FILES) break
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
-        if (entry.name.startsWith('.')) continue
-        if (IGNORED_DIRS.has(entry.name)) continue
-        stack.push(full)
-      } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase()
-        if (['.cpp', '.cc', '.cxx', '.c', '.h', '.hpp', '.hh'].includes(ext)) {
-          out.push(full)
-        }
-      }
-    }
-  }
-  return out
 }
 
 export class LspManager {
@@ -451,6 +418,8 @@ export class LspManager {
     let gxx: string | null = null
     let dbDir: string | null = null
     let dbFiles = new Set<string>()
+    let dbEntries: CompileEntry[] = []
+    let needsDbRefresh = false
     let args = server.args
 
     if (language === 'cpp' && server.version !== 'fake') {
@@ -460,9 +429,21 @@ export class LspManager {
           : await resolveGxx(this.env)
         const hash = createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0, 10)
         dbDir = path.join(this.options.userDataDir, 'lsp', `clangd-${hash}`)
-        dbFiles = await this.buildCompileDatabase(root, gxx, dbDir)
+        // 上次落盘的数据库先直接用：clangd 可以立刻启动，
+        // 全量刷新放到后台做，首屏不再等几千个文件扫完。
+        const cached = await readCompileDb(dbDir)
+        if (cached) {
+          dbEntries = cached
+          dbFiles = new Set(cached.map((entry) => dbKey(entry.file)))
+          needsDbRefresh = true
+        } else {
+          const files = await scanCppFiles(root)
+          dbEntries = entriesFor(root, files, gxx ?? 'g++')
+          dbFiles = new Set(files.map(dbKey))
+          await writeCompileDb(dbDir, dbEntries)
+        }
       } catch (err) {
-        this.options.log?.(`[lsp] 编译数据库生成失败: ${String(err)}`)
+        this.options.log?.(`[lsp] 编译数据库准备失败: ${String(err)}`)
         dbDir = null
       }
       args = clangdArgs(server, gxx, dbDir)
@@ -515,6 +496,9 @@ export class LspManager {
       readyTimer: null,
       dbDir,
       dbFiles,
+      dbEntries,
+      dbQueue: Promise.resolve(),
+      needsDbRefresh,
       gxx,
       completionSettled: false,
       closing: false,
@@ -585,6 +569,11 @@ export class LspManager {
       const timeout = this.options.readinessTimeoutMs ?? 4000
       session.readyTimer = setTimeout(() => this.markReady(session), timeout)
       session.readyTimer.unref?.()
+      if (session.needsDbRefresh) {
+        // 用缓存数据库先跑起来，空闲后再对一次全量文件列表，避免外部新增文件永远进不来
+        const timer = setTimeout(() => void this.refreshCompileDb(session), 1500)
+        timer.unref?.()
+      }
     }
 
     return session
@@ -607,13 +596,20 @@ export class LspManager {
     const existing = session.docs.get(file)
     if (existing && existing.content === content) return
 
-    // clangd 只为启动时已知的文件建了 compile_commands；新文件补进数据库，
-    // 让自动重载接管。真正没生效时，用户可以手动「重启语言服务」。
-    if (session.language === 'cpp' && session.dbDir && !session.dbFiles.has(file)) {
+    // clangd 只为启动时已知的文件建了 compile_commands；新文件只追加这一条，
+    // 不再为「打开一个新文件」把整个工作区重扫一遍。
+    if (
+      session.language === 'cpp' &&
+      session.dbDir &&
+      !session.dbFiles.has(dbKey(file)) &&
+      this.rootAtStart
+    ) {
+      session.dbFiles.add(dbKey(file))
+      session.dbEntries.push(...entriesFor(this.rootAtStart, [file], session.gxx ?? 'g++'))
       try {
-        session.dbFiles = await this.buildCompileDatabase(this.rootAtStart ?? '', session.gxx, session.dbDir)
+        await this.enqueueDbWrite(session)
       } catch (err) {
-        this.options.log?.(`[lsp] 更新编译数据库失败: ${String(err)}`)
+        this.options.log?.(`[lsp] 追加编译数据库失败: ${String(err)}`)
       }
     }
 
@@ -887,24 +883,35 @@ export class LspManager {
     return out
   }
 
-  private async buildCompileDatabase(
-    root: string,
-    gxx: string | null,
-    dbDir: string
-  ): Promise<Set<string>> {
-    const files = await listCppFiles(root)
-    const compiler = gxx ?? 'g++'
-    const entries = files.map((file) => ({
-      directory: root,
-      file,
-      command: `${quoteArg(compiler)} -std=c++17 -fsyntax-only ${quoteArg(file)}`
-    }))
-    await fs.mkdir(dbDir, { recursive: true })
-    const target = path.join(dbDir, 'compile_commands.json')
-    const tmp = `${target}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(entries, null, 2), 'utf8')
-    await fs.rename(tmp, target)
-    return new Set(files)
+  /** 写盘串行化：后台刷新与「新文件追加」可能同时发生，不能让两次写交错 */
+  private enqueueDbWrite(session: Session): Promise<void> {
+    const dir = session.dbDir
+    if (!dir) return Promise.resolve()
+    const snapshot = session.dbEntries.slice()
+    const next = session.dbQueue
+      .then(() => writeCompileDb(dir, snapshot))
+      .catch((err) => {
+        this.options.log?.(`[lsp] 写编译数据库失败: ${String(err)}`)
+      })
+    session.dbQueue = next
+    return next
+  }
+
+  private async refreshCompileDb(session: Session): Promise<void> {
+    if (session.disposed || session.closing || !session.dbDir || !this.rootAtStart) return
+    session.needsDbRefresh = false
+    try {
+      const files = await scanCppFiles(this.rootAtStart)
+      if (session.disposed || session.closing) return
+      const same =
+        files.length === session.dbFiles.size && files.every((file) => session.dbFiles.has(dbKey(file)))
+      if (same) return
+      session.dbFiles = new Set(files.map(dbKey))
+      session.dbEntries = entriesFor(this.rootAtStart, files, session.gxx ?? 'g++')
+      await this.enqueueDbWrite(session)
+    } catch (err) {
+      this.options.log?.(`[lsp] 刷新编译数据库失败: ${String(err)}`)
+    }
   }
 
   private logRequestError(session: Session, method: string, err: unknown): void {
