@@ -251,6 +251,10 @@
   - `node scripts/smoke.mjs`：PASSED；2 个标签、Monaco 1166×806、主题切换、假 LSP
     补全/悬停/F12、题库建题、Python 样例 `AC · 通过`（运行 284ms）、运行面板拖拽、
     IME 注入全部通过；截图在 `out/smoke*.png`。
+- CI：首次推送在 windows-latest 上把「喂 stdin」判成了 TLE——
+  Python 解释器冷启动 2096ms，超过默认 2000ms 上限。判题用例统一把时限放宽到 10s
+  （TLE 用例仍用 800ms 显式验证强杀），重跑
+  [CI 48988831364](https://github.com/hhxpoint/algo-studio/actions/runs/48988831364) 通过。
 - 风险 / 限制：
   - 文件树监听在部分网络盘不可用，已退化为「⟳ 手动刷新」；
   - 编译缓存只按内容与参数复用，不做过期清理之外的容量管理；
