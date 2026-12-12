@@ -1,12 +1,19 @@
 import { create } from 'zustand'
 import type { TreeNode } from '../types'
+import {
+  clearDocuments,
+  closeDocument,
+  isDocumentDirty,
+  markDocumentSaved,
+  openDocument,
+  setDocumentText
+} from './documents'
 
 export interface Tab {
   path: string
   name: string
-  content: string
-  /** 最后一次落盘的内容，用来判断脏标记，比布尔量可靠（撤销回去就不脏了） */
-  saved: string
+  /** 由 documents.ts 的内容与保存基线比较得出，只在翻转时更新 */
+  dirty: boolean
 }
 
 interface WorkspaceStore {
@@ -18,17 +25,26 @@ interface WorkspaceStore {
   restoreCursor: { path: string; line: number; column: number } | null
 
   setWorkspace: (root: string, name: string, tree: TreeNode[]) => void
+  refreshTree: () => Promise<void>
   openTab: (path: string, name: string, content: string) => void
   closeTab: (path: string) => void
   closeAll: () => void
   activate: (path: string) => void
-  updateContent: (path: string, content: string) => void
-  markSaved: (path: string) => void
+  updateDocument: (path: string, text: string) => void
+  markSaved: (path: string, written?: string) => void
   setRestoreCursor: (cursor: WorkspaceStore['restoreCursor']) => void
   consumeRestoreCursor: () => void
 }
 
-export const useWorkspace = create<WorkspaceStore>((set) => ({
+function withDirty(tabs: Tab[], path: string, dirty: boolean): Tab[] {
+  const index = tabs.findIndex((tab) => tab.path === path)
+  if (index === -1 || tabs[index].dirty === dirty) return tabs
+  const next = tabs.slice()
+  next[index] = { ...next[index], dirty }
+  return next
+}
+
+export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   root: null,
   rootName: null,
   tree: [],
@@ -38,17 +54,29 @@ export const useWorkspace = create<WorkspaceStore>((set) => ({
 
   setWorkspace: (root, rootName, tree) => set({ root, rootName, tree }),
 
-  openTab: (path, name, content) =>
+  refreshTree: async () => {
+    if (!get().root) return
+    try {
+      set({ tree: await window.api.loadTree() })
+    } catch {
+      // 目录被移走/无权限时保持旧树，不要打断编辑
+    }
+  },
+
+  openTab: (path, name, content) => {
+    openDocument(path, content)
     set((s) => {
       const existing = s.tabs.find((t) => t.path === path)
       if (existing) return { activePath: path }
       return {
-        tabs: [...s.tabs, { path, name, content, saved: content }],
+        tabs: [...s.tabs, { path, name, dirty: false }],
         activePath: path
       }
-    }),
+    })
+  },
 
-  closeTab: (path) =>
+  closeTab: (path) => {
+    closeDocument(path)
     set((s) => {
       const index = s.tabs.findIndex((t) => t.path === path)
       if (index === -1) return s
@@ -59,21 +87,27 @@ export const useWorkspace = create<WorkspaceStore>((set) => ({
         activePath = next?.path ?? null
       }
       return { tabs, activePath }
-    }),
+    })
+  },
 
-  closeAll: () => set({ tabs: [], activePath: null }),
+  closeAll: () => {
+    clearDocuments()
+    set({ tabs: [], activePath: null })
+  },
 
   activate: (path) => set({ activePath: path }),
 
-  updateContent: (path, content) =>
-    set((s) => ({
-      tabs: s.tabs.map((t) => (t.path === path ? { ...t, content } : t))
-    })),
+  // 打字走这里：正文写进 documents，只有脏标记翻转才 set() 一次
+  updateDocument: (path, text) => {
+    if (setDocumentText(path, text) !== true) return
+    const dirty = isDocumentDirty(path)
+    set((s) => ({ tabs: withDirty(s.tabs, path, dirty) }))
+  },
 
-  markSaved: (path) =>
-    set((s) => ({
-      tabs: s.tabs.map((t) => (t.path === path ? { ...t, saved: t.content } : t))
-    })),
+  markSaved: (path, written) => {
+    const dirty = markDocumentSaved(path, written)
+    set((s) => ({ tabs: withDirty(s.tabs, path, dirty) }))
+  },
 
   setRestoreCursor: (restoreCursor) => set({ restoreCursor }),
   consumeRestoreCursor: () => set({ restoreCursor: null })

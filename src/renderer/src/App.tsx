@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Editor from './editor/Editor'
 import FileTree from './components/FileTree'
 import Tabs from './components/Tabs'
@@ -11,6 +11,8 @@ import UpdatePanel from './components/UpdatePanel'
 import Splitter from './components/Splitter'
 import ThemePanel from './components/ThemePanel'
 import { useActiveTab, useWorkspace } from './state/store'
+import { documentText, isDocumentDirty } from './state/documents'
+import { useCursor } from './state/statusStore'
 import { useRun } from './state/runStore'
 import { useSync } from './state/syncStore'
 import { useLsp } from './state/lspStore'
@@ -47,6 +49,17 @@ function flattenFiles(nodes: TreeNode[], out: TreeNode[] = []): TreeNode[] {
   return out
 }
 
+/** 光标单独订阅：它每次按键都变，不能让整个 App 跟着重渲染 */
+function CursorPosition() {
+  const line = useCursor((s) => s.line)
+  const column = useCursor((s) => s.column)
+  return (
+    <span>
+      Ln {line}, Col {column}
+    </span>
+  )
+}
+
 export default function App() {
   const root = useWorkspace((s) => s.root)
   const rootName = useWorkspace((s) => s.rootName)
@@ -59,7 +72,6 @@ export default function App() {
   const closeTab = useWorkspace((s) => s.closeTab)
   const closeAll = useWorkspace((s) => s.closeAll)
   const activate = useWorkspace((s) => s.activate)
-  const updateContent = useWorkspace((s) => s.updateContent)
   const markSaved = useWorkspace((s) => s.markSaved)
   const setRestoreCursor = useWorkspace((s) => s.setRestoreCursor)
   const consumeRestoreCursor = useWorkspace((s) => s.consumeRestoreCursor)
@@ -70,7 +82,6 @@ export default function App() {
   const setToolchains = useRun((s) => s.setToolchains)
   const runOpen = useRun((s) => s.open)
 
-  const [cursor, setCursor] = useState({ line: 1, column: 1 })
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [palette, setPalette] = useState<PaletteMode>(null)
@@ -98,9 +109,6 @@ export default function App() {
   const setUpdateOpen = useUpdate((s) => s.setOpen)
   const initUpdate = useUpdate((s) => s.init)
   const checkUpdate = useUpdate((s) => s.check)
-
-  const cursorRef = useRef(cursor)
-  cursorRef.current = cursor
 
   const notify = useCallback((message: string) => setToast(message), [])
 
@@ -162,12 +170,13 @@ export default function App() {
   )
 
   const save = useCallback(async () => {
-    const tab = useWorkspace.getState().tabs.find((t) => t.path === useWorkspace.getState().activePath)
-    if (!tab) return
+    const path = useWorkspace.getState().activePath
+    if (!path) return
+    const content = documentText(path) ?? ''
     try {
-      const res = await window.api.writeFile(tab.path, tab.content)
-      markSaved(tab.path)
-      void window.api.lspSync({ file: tab.path, content: tab.content }).catch(() => {})
+      const res = await window.api.writeFile(path, content)
+      markSaved(path, content)
+      void window.api.lspSync({ file: path, content }).catch(() => {})
       notify(`已保存 · ${(res.bytes / 1024).toFixed(1)} KB`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -196,7 +205,7 @@ export default function App() {
     (path: string) => {
       const tab = useWorkspace.getState().tabs.find((t) => t.path === path)
       if (!tab) return
-      if (tab.content !== tab.saved && !window.confirm(`${tab.name} 有未保存的修改，仍要关闭？`)) return
+      if (tab.dirty && !window.confirm(`${tab.name} 有未保存的修改，仍要关闭？`)) return
       closeTab(path)
     },
     [closeTab]
@@ -232,9 +241,10 @@ export default function App() {
     run.reset()
     try {
       // 跑的是磁盘上的文件，先落盘，别让用户对着屏幕上的新代码看旧结果
-      if (tab.content !== tab.saved) {
-        await window.api.writeFile(tab.path, tab.content)
-        useWorkspace.getState().markSaved(tab.path)
+      if (isDocumentDirty(tab.path)) {
+        const content = documentText(tab.path) ?? ''
+        await window.api.writeFile(tab.path, content)
+        useWorkspace.getState().markSaved(tab.path, content)
       }
       const expected = run.expected.trim() ? run.expected : null
       const result = await window.api.runProgram({
@@ -262,6 +272,13 @@ export default function App() {
   useEffect(() => {
     void initUpdate()
   }, [initUpdate])
+
+  // 外部改动（git pull、脚本生成、OJ 建题）后文件树自动跟上，不用手动重开目录
+  useEffect(() => {
+    return window.api.onTreeChanged(() => {
+      void useWorkspace.getState().refreshTree()
+    })
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -318,16 +335,42 @@ export default function App() {
   useEffect(() => {
     if (!root) return
     const timer = setTimeout(() => {
+      const { line, column } = useCursor.getState()
       void window.api.saveSession({
         version: 1,
         root,
         tabs: tabPathsKey ? tabPathsKey.split('|') : [],
         active: activePath,
-        cursor: activePath ? { path: activePath, ...cursorRef.current } : null
+        cursor: activePath ? { path: activePath, line, column } : null
       })
     }, 600)
     return () => clearTimeout(timer)
   }, [root, tabPathsKey, activePath])
+
+  // 光标单独持久化：连续移动不写盘，停下 1s 记一次，重启能接着上次的位置
+  useEffect(() => {
+    if (!root) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const unsubscribe = useCursor.subscribe(() => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        const state = useWorkspace.getState()
+        const { line, column } = useCursor.getState()
+        void window.api.saveSession({
+          version: 1,
+          root,
+          tabs: state.tabs.map((t) => t.path),
+          active: state.activePath,
+          cursor: state.activePath ? { path: state.activePath, line, column } : null
+        })
+      }, 1000)
+    })
+    return () => {
+      unsubscribe()
+      if (timer) clearTimeout(timer)
+    }
+  }, [root])
 
   const files = useMemo(() => flattenFiles(tree), [tree])
 
@@ -445,7 +488,7 @@ export default function App() {
 
   const language = active ? LANGUAGE_LABEL[detectLanguage(active.path)] ?? '纯文本' : ''
   const relPath = active && root ? active.path.slice(root.length + 1) : ''
-  const dirty = active ? active.content !== active.saved : false
+  const dirty = active?.dirty ?? false
 
   return (
     <div className="app">
@@ -479,6 +522,13 @@ export default function App() {
               题库
             </button>
             <span className="side-tabs-spacer" />
+            <button
+              className="ghost-btn"
+              onClick={() => void useWorkspace.getState().refreshTree()}
+              title="刷新文件树"
+            >
+              ⟳
+            </button>
             <button className="ghost-btn" onClick={() => void openFolder()} title="Ctrl+O">
               打开
             </button>
@@ -486,6 +536,7 @@ export default function App() {
           {side === 'files' ? (
             tree.length > 0 ? (
               <FileTree
+                key={rootName ?? ''}
                 tree={tree}
                 rootName={rootName ?? ''}
                 currentPath={activePath}
@@ -537,9 +588,7 @@ export default function App() {
             tabs={tabs}
             tab={active}
             restoreCursor={restoreCursor}
-            onChange={(value) => active && updateContent(active.path, value)}
             onSave={() => void save()}
-            onCursor={setCursor}
             onCursorRestored={consumeRestoreCursor}
             onOpenLocation={(location) => void openLocation(location)}
             onMessage={notify}
@@ -606,9 +655,7 @@ export default function App() {
           </button>
           <span>{tabs.length} 个标签</span>
           <span>{language}</span>
-          <span>
-            Ln {cursor.line}, Col {cursor.column}
-          </span>
+          <CursorPosition />
           <span>UTF-8</span>
         </span>
       </footer>

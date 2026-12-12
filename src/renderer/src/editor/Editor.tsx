@@ -3,6 +3,9 @@ import monaco from './monaco-setup'
 import { detectLanguage } from '../utils/language'
 import { lspLanguageForPath, type LspLocation } from '../../../shared/lsp'
 import type { Tab } from '../state/store'
+import { useWorkspace } from '../state/store'
+import { documentText } from '../state/documents'
+import { useCursor } from '../state/statusStore'
 import { useUi } from '../state/uiStore'
 import { buildMonacoTheme, monacoThemeId } from '../theme/themes'
 
@@ -19,9 +22,7 @@ interface Props {
   tabs: Tab[]
   tab: Tab | null
   restoreCursor: { path: string; line: number; column: number } | null
-  onChange: (value: string) => void
   onSave: () => void
-  onCursor: (pos: { line: number; column: number }) => void
   onCursorRestored: () => void
   onOpenLocation: (location: LspLocation) => void
   onMessage: (message: string) => void
@@ -46,9 +47,7 @@ export default function Editor({
   tabs,
   tab,
   restoreCursor,
-  onChange,
   onSave,
-  onCursor,
   onCursorRestored,
   onOpenLocation,
   onMessage
@@ -66,8 +65,8 @@ export default function Editor({
   const accent = useUi((s) => s.accent)
 
   // 回调放 ref，避免因 props 变化重建命令
-  const cbRef = useRef({ onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage })
-  cbRef.current = { onChange, onSave, onCursor, onCursorRestored, onOpenLocation, onMessage }
+  const cbRef = useRef({ onSave, onCursorRestored, onOpenLocation, onMessage })
+  cbRef.current = { onSave, onCursorRestored, onOpenLocation, onMessage }
 
   useEffect(() => {
     const host = hostRef.current
@@ -89,6 +88,7 @@ export default function Editor({
       cursorSmoothCaretAnimation: 'on',
       cursorBlinking: 'smooth',
       cursorWidth: 2,
+      cursorSurroundingLines: 2,
       renderLineHighlight: 'all',
       renderWhitespace: 'selection',
       bracketPairColorization: { enabled: true },
@@ -143,12 +143,14 @@ export default function Editor({
       const path = currentPathRef.current
       if (!path) return
       const value = editor.getValue()
-      cbRef.current.onChange(value)
+      // 正文写入非响应式文档表；只有脏标记翻转时 store 才通知一次 React
+      useWorkspace.getState().updateDocument(path, value)
       scheduleSyncRef.current(path, value)
       publishSmoke(editor)
     })
     editor.onDidChangeCursorPosition((e) => {
-      cbRef.current.onCursor({ line: e.position.lineNumber, column: e.position.column })
+      // 光标走独立 store，状态栏那一小块单独重渲染
+      useCursor.getState().setCursor(e.position.lineNumber, e.position.column)
       publishSmoke(editor)
     })
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
@@ -252,7 +254,7 @@ export default function Editor({
     let model = modelsRef.current.get(tab.path)
     if (!model) {
       model = monaco.editor.createModel(
-        tab.content,
+        documentText(tab.path) ?? '',
         detectLanguage(tab.path),
         monaco.Uri.file(tab.path)
       )

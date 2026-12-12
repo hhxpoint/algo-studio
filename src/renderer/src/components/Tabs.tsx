@@ -13,7 +13,7 @@ export default function Tabs({ tabs, activePath, onActivate, onClose }: Props) {
   return (
     <div className="tabbar" data-testid="tabbar">
       {tabs.map((tab) => {
-        const dirty = tab.content !== tab.saved
+        const dirty = tab.dirty
         return (
           <div
             key={tab.path}

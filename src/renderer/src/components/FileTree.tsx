@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { TreeNode } from '../types'
 
 interface Props {
@@ -52,16 +52,11 @@ function Row({ node, depth, expanded, toggle, currentPath, onOpen }: RowProps) {
 }
 
 export default function FileTree({ tree, rootName, currentPath, onOpen }: Props) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
-
-  // 打开工作区时，默认展开第一层目录
-  const topDirs = useMemo(
-    () => tree.filter((n) => n.type === 'dir').map((n) => n.path),
-    [tree]
+  // 第一层目录默认展开；之后文件树刷新（保存、外部改动）不能把用户展开的目录收回去。
+  // 切换工作区时 App 用 rootName 作为 key 让组件重新挂载。
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(tree.filter((n) => n.type === 'dir').map((n) => n.path))
   )
-  useEffect(() => {
-    setExpanded(new Set(topDirs))
-  }, [topDirs])
 
   const toggle = (path: string): void => {
     setExpanded((prev) => {

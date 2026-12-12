@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { OjId, ProblemBrief, ProblemDetail } from '../../../shared/api'
+import { useWorkspace } from './store'
+import { basename } from '../utils/path'
 
 interface OjState {
   oj: OjId
@@ -68,6 +70,16 @@ export const useOj = create<OjState>((set, get) => ({
     try {
       const result = await window.api.ojCreate(oj, id)
       set({ creating: false, createdDir: result.dir })
+
+      // 新目录要立刻出现在文件树里，并把代码骨架直接开成标签——少一次手动找文件
+      const workspace = useWorkspace.getState()
+      await workspace.refreshTree()
+      const target =
+        result.files.find((file) => /\.(cpp|cc|cxx|py)$/i.test(file)) ?? result.files[0]
+      if (target) {
+        const file = await window.api.readFile(target)
+        workspace.openTab(file.path, basename(file.path), file.content)
+      }
     } catch (e) {
       set({ creating: false, error: e instanceof Error ? e.message : String(e) })
     }
