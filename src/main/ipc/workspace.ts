@@ -96,6 +96,7 @@ async function readTree(dir: string, depth: number, counter: { n: number }): Pro
 
 let lastTree: TreeNode[] = []
 let treePromise: Promise<TreeNode[]> | null = null
+let treeGeneration = 0
 let watcher: FSWatcher | null = null
 let notifyTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -145,14 +146,19 @@ export function stopWorkspaceWatcher(): void {
 /** 打开一个工作区：授权根、生成文件树、缓存。对话框与「恢复上次目录」共用这一条路径。 */
 export async function openWorkspace(dir: string): Promise<{ root: string; name: string; tree: TreeNode[] }> {
   const root = path.resolve(dir)
+  const generation = ++treeGeneration
   allowedRoot = root
   startWatcher(root)
   // 根目录在扫描前就已授权：窗口可以立刻启动，渲染进程的 getRoot 不会拿到 null
   const pending = readTree(root, 0, { n: 0 })
   treePromise = pending
-  lastTree = await pending
-  if (treePromise === pending) treePromise = null
-  return { root, name: path.basename(root), tree: lastTree }
+  const tree = await pending
+  // 扫描期间用户又打开了别的目录：这次结果只返回给调用方，不能覆盖全局缓存
+  if (generation === treeGeneration) {
+    lastTree = tree
+    if (treePromise === pending) treePromise = null
+  }
+  return { root, name: path.basename(root), tree }
 }
 
 export function registerWorkspaceIpc(): void {
@@ -168,14 +174,19 @@ export function registerWorkspaceIpc(): void {
 
   ipcMain.handle('workspace:tree', async () => {
     if (!allowedRoot) return []
+    const generation = treeGeneration
     if (treePromise) {
       const pending = treePromise
-      lastTree = await pending
-      if (treePromise === pending) treePromise = null
-      return lastTree
+      const tree = await pending
+      if (generation === treeGeneration) {
+        lastTree = tree
+        if (treePromise === pending) treePromise = null
+      }
+      return tree
     }
-    lastTree = await readTree(allowedRoot, 0, { n: 0 })
-    return lastTree
+    const tree = await readTree(allowedRoot, 0, { n: 0 })
+    if (generation === treeGeneration) lastTree = tree
+    return tree
   })
 
   ipcMain.handle('workspace:read', async (_event, target: string) => {

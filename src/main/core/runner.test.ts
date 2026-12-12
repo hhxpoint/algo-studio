@@ -27,6 +27,9 @@ const enabled = hasPython()
 const cppEnabled = hasGpp()
 const dirs: string[] = []
 
+/** CI 冷启动与 Defender 扫描会让解释器启动明显变慢；判题用例只验证结果，不测性能 */
+const NO_TLE = 10_000
+
 function workspace(files: Record<string, string>): string {
   const base = join(process.cwd(), '.tmp')
   mkdirSync(base, { recursive: true })
@@ -50,7 +53,8 @@ describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
       lang: 'python',
       stdin: '3 4\n',
       expected: '7',
-      buildDir: join(dir, 'build')
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
     })
     expect(result.status).toBe('AC')
     expect(result.stdout.trim()).toBe('7')
@@ -63,7 +67,8 @@ describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
       lang: 'python',
       stdin: '',
       expected: '2',
-      buildDir: join(dir, 'build')
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
     })
     expect(result.status).toBe('WA')
   }, 20000)
@@ -92,7 +97,8 @@ describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
       lang: 'python',
       stdin: '',
       expected: '1',
-      buildDir: join(dir, 'build')
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
     })
     expect(result.status).toBe('RE')
     expect(result.stderr).toContain('炸了')
@@ -109,7 +115,8 @@ describe.skipIf(!cppEnabled)('runOnce（真实 g++）', () => {
       lang: 'cpp',
       stdin: '3 4\n',
       expected: '7',
-      buildDir: join(dir, 'build')
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
     })
     expect(result.status).toBe('AC')
     expect(result.compileOutput).toBe('')
@@ -126,7 +133,8 @@ describe.skipIf(!cppEnabled)('runOnce（真实 g++）', () => {
       lang: 'cpp' as const,
       stdin: '9 4\n',
       expected: '5',
-      buildDir: join(dir, 'build')
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
     }
 
     const first = await runOnce(params)

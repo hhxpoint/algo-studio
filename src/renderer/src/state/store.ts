@@ -55,9 +55,12 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   setWorkspace: (root, rootName, tree) => set({ root, rootName, tree }),
 
   refreshTree: async () => {
-    if (!get().root) return
+    const root = get().root
+    if (!root) return
     try {
-      set({ tree: await window.api.loadTree() })
+      const tree = await window.api.loadTree()
+      // 扫描期间可能已经切换工作区：旧结果不能盖掉新树
+      if (get().root === root) set({ tree })
     } catch {
       // 目录被移走/无权限时保持旧树，不要打断编辑
     }
