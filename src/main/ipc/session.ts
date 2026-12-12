@@ -12,6 +12,8 @@ export interface SessionData {
 }
 
 let cache: SessionData | null = null
+// 标签变化与光标变化会各自触发保存；串行化写入，避免两次 rename 抢同一个 .tmp
+let writeQueue: Promise<void> = Promise.resolve()
 
 function sessionFile(): string {
   return join(app.getPath('userData'), 'session.json')
@@ -42,8 +44,11 @@ async function writeSession(data: SessionData): Promise<void> {
 
 export function registerSessionIpc(): void {
   ipcMain.handle('session:load', () => readSession())
-  ipcMain.handle('session:save', async (_event, data: SessionData) => {
+  ipcMain.handle('session:save', (_event, data: SessionData) => {
     if (!data || data.version !== 1) throw new Error('会话数据格式不对')
-    await writeSession(data)
+    const snapshot = data
+    const next = writeQueue.then(() => writeSession(snapshot))
+    writeQueue = next.catch(() => {})
+    return next
   })
 }
