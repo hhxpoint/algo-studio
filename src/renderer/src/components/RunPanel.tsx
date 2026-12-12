@@ -58,7 +58,16 @@ export default function RunPanel({ canRun, disabledReason, onRun, height }: Prop
             {result.status} · {STATUS_LABEL[result.status]}
           </span>
         )}
-        {result && <span className="runpanel-meta">{result.timeMs} ms</span>}
+        {result && (
+          <span className="runpanel-meta" title={result.cached ? '源码未变，复用上一次的编译产物' : undefined}>
+            {result.cached
+              ? '编译缓存命中 · '
+              : result.compileMs
+                ? `编译 ${result.compileMs} ms · `
+                : ''}
+            运行 {result.timeMs} ms
+          </span>
+        )}
         {result?.truncated && <span className="runpanel-meta">输出已截断</span>}
 
         <span className="runpanel-spacer" />

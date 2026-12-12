@@ -115,4 +115,34 @@ describe.skipIf(!cppEnabled)('runOnce（真实 g++）', () => {
     expect(result.compileOutput).toBe('')
     expect(result.stdout.trim()).toBe('7')
   }, 40000)
+
+  it('源码没变时第二次复用编译产物，改一个字就重新编译', async () => {
+    const dir = workspace({
+      'cache.cpp': '#include <bits/stdc++.h>\nusing namespace std;\nint main(){int a,b;cin>>a>>b;cout<<a-b<<"\\n";}\n'
+    })
+    const file = join(dir, 'cache.cpp')
+    const params = {
+      file,
+      lang: 'cpp' as const,
+      stdin: '9 4\n',
+      expected: '5',
+      buildDir: join(dir, 'build')
+    }
+
+    const first = await runOnce(params)
+    expect(first.status).toBe('AC')
+    expect(first.cached).toBe(false)
+    expect(first.compileMs).toBeGreaterThanOrEqual(0)
+
+    const second = await runOnce(params)
+    expect(second.status).toBe('AC')
+    expect(second.cached).toBe(true)
+    expect(second.compileMs).toBe(0)
+    expect(second.stdout.trim()).toBe('5')
+
+    writeFileSync(file, '#include <bits/stdc++.h>\nusing namespace std;\nint main(){puts("5");}\n', 'utf8')
+    const third = await runOnce(params)
+    expect(third.status).toBe('AC')
+    expect(third.cached).toBe(false)
+  }, 60000)
 })

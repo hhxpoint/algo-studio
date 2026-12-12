@@ -1,4 +1,6 @@
 import { spawn, execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { judgeRun, type RunStatus } from '../../shared/judge'
@@ -23,10 +25,17 @@ export interface RunResult {
   exitCode: number | null
   timeMs: number
   truncated: boolean
+  /** 编译耗时；命中缓存时为 0 */
+  compileMs: number
+  /** 只跑程序的耗时 */
+  runMs: number
+  /** 源码与编译参数都没变，直接复用了上一次的可执行文件 */
+  cached: boolean
 }
 
 const DEFAULT_TIME_LIMIT = 2000
 const DEFAULT_OUTPUT_LIMIT = 512 * 1024
+const CPP_FLAGS = ['-O2', '-std=c++17', '-Wall', '-static-libgcc', '-static-libstdc++']
 
 /** Windows 上只杀父进程会留下一堆孤儿；必须按进程树杀 */
 export function killTree(pid: number): void {
@@ -127,6 +136,42 @@ interface Prepared {
   args: string[]
   compileOutput: string
   compileFailed: boolean
+  compileMs: number
+  cached: boolean
+}
+
+/** 源码内容 + 编译器 + 参数的指纹；任何一项变了都必须重新编译 */
+async function sourceFingerprint(file: string, extra: string): Promise<string> {
+  const source = await fs.readFile(file)
+  return createHash('sha1').update(source).update('\0').update(extra).digest('hex').slice(0, 16)
+}
+
+async function readTextSafe(file: string): Promise<string> {
+  try {
+    return await fs.readFile(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/** 只保留当前指纹的产物；旧版本的 `<stem>.exe` 也顺手清掉 */
+async function pruneStaleArtifacts(buildDir: string, stem: string, keepHash: string): Promise<void> {
+  try {
+    const keep = new Set([`${stem}.${keepHash}.exe`, `${stem}.${keepHash}.log`])
+    const entries = await fs.readdir(buildDir)
+    await Promise.all(
+      entries
+        .filter(
+          (name) =>
+            name.startsWith(`${stem}.`) &&
+            !keep.has(name) &&
+            /\.(exe|log|tmp)$/i.test(name)
+        )
+        .map((name) => fs.rm(join(buildDir, name), { force: true }).catch(() => {}))
+    )
+  } catch {
+    // 清理失败不影响运行
+  }
 }
 
 async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessEnv): Promise<Prepared> {
@@ -137,28 +182,66 @@ async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessE
   const cwd = buildDir
 
   if (params.lang === 'cpp') {
-    const exe = join(buildDir, `${stem}.exe`)
     const gpp = bundledGpp() ?? 'g++'
-    const compile = await execWithLimits(
-      gpp,
-      [
-        '-O2',
-        '-std=c++17',
-        '-Wall',
-        '-static-libgcc',
-        '-static-libstdc++',
-        '-o',
-        exe,
-        source
-      ],
-      { cwd, timeLimitMs: 30000, outputLimitBytes, env }
-    )
-    const failed = compile.code !== 0
+    let hash = 'fallback'
+    try {
+      hash = await sourceFingerprint(source, `${gpp}\0${CPP_FLAGS.join(' ')}`)
+    } catch {
+      // 源码读不到就让编译器去报错，别在这里吞掉原因
+    }
+    const exe = join(buildDir, `${stem}.${hash}.exe`)
+    const logPath = join(buildDir, `${stem}.${hash}.log`)
+
+    if (existsSync(exe)) {
+      try {
+        const stat = await fs.stat(exe)
+        if (stat.size > 0) {
+          return {
+            executable: exe,
+            args: [],
+            compileOutput: await readTextSafe(logPath),
+            compileFailed: false,
+            compileMs: 0,
+            cached: true
+          }
+        }
+      } catch {
+        // 文件刚被删/占用：走正常编译
+      }
+    }
+
+    // 先写到 .tmp 再改名：中途失败不会留下一个「看起来存在」的半成品 exe
+    const tempExe = `${exe}.tmp`
+    await fs.rm(tempExe, { force: true }).catch(() => {})
+    const compile = await execWithLimits(gpp, [...CPP_FLAGS, '-o', tempExe, source], {
+      cwd,
+      timeLimitMs: 30000,
+      outputLimitBytes,
+      env
+    })
+    const compileOutput = `${compile.stdout}${compile.stderr}`.trim()
+    if (compile.code !== 0) {
+      await fs.rm(tempExe, { force: true }).catch(() => {})
+      return {
+        executable: exe,
+        args: [],
+        compileOutput: compileOutput || '编译失败（编译器没有输出信息）',
+        compileFailed: true,
+        compileMs: compile.timeMs,
+        cached: false
+      }
+    }
+    await fs.rm(exe, { force: true }).catch(() => {})
+    await fs.rename(tempExe, exe)
+    await fs.writeFile(logPath, compileOutput, 'utf8').catch(() => {})
+    await pruneStaleArtifacts(buildDir, stem, hash)
     return {
       executable: exe,
       args: [],
-      compileOutput: `${compile.stdout}${compile.stderr}`.trim(),
-      compileFailed: failed
+      compileOutput,
+      compileFailed: false,
+      compileMs: compile.timeMs,
+      cached: false
     }
   }
 
@@ -174,7 +257,9 @@ async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessE
       executable: exe,
       args: [],
       compileOutput: `${compile.stdout}${compile.stderr}`.trim(),
-      compileFailed: compile.code !== 0
+      compileFailed: compile.code !== 0,
+      compileMs: compile.timeMs,
+      cached: false
     }
   }
 
@@ -189,7 +274,9 @@ async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessE
       executable: 'java',
       args: ['-Dfile.encoding=UTF-8', '-cp', buildDir, stem],
       compileOutput: `${compile.stdout}${compile.stderr}`.trim(),
-      compileFailed: compile.code !== 0
+      compileFailed: compile.code !== 0,
+      compileMs: compile.timeMs,
+      cached: false
     }
   }
 
@@ -198,7 +285,9 @@ async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessE
     executable: bundledPython() ?? 'python',
     args: ['-X', 'utf8', source],
     compileOutput: '',
-    compileFailed: false
+    compileFailed: false,
+    compileMs: 0,
+    cached: false
   }
 }
 
@@ -222,7 +311,10 @@ export async function runOnce(params: RunParams): Promise<RunResult> {
       compileOutput: prepared.compileOutput || '编译失败（编译器没有输出信息）',
       exitCode: null,
       timeMs: 0,
-      truncated: false
+      truncated: false,
+      compileMs: prepared.compileMs,
+      runMs: 0,
+      cached: prepared.cached
     }
   }
 
@@ -249,6 +341,9 @@ export async function runOnce(params: RunParams): Promise<RunResult> {
     compileOutput: prepared.compileOutput,
     exitCode: exec.code,
     timeMs: exec.timeMs,
-    truncated: exec.truncated
+    truncated: exec.truncated,
+    compileMs: prepared.compileMs,
+    runMs: exec.timeMs,
+    cached: prepared.cached
   }
 }
