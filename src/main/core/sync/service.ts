@@ -4,7 +4,16 @@ import { dirname, join } from 'node:path'
 import { getWorkspaceRoot } from '../../ipc/workspace'
 import { testEnv } from '../test-hooks'
 import { checkAccess, pushChanges, type GithubConfig } from './github'
-import { collectChanges, type FileState } from './files'
+import { collectChanges } from './files'
+import {
+  DEFAULT_SETTINGS,
+  INTERVAL_RANGE,
+  applySettingsPatch,
+  sanitizeStoredSettings,
+  sanitizeSyncState,
+  type StoredSettings,
+  type StoredState
+} from './validate'
 
 export interface SyncSettings {
   owner: string
@@ -21,31 +30,6 @@ export interface SyncStatus {
   lastSyncAt: string | null
   lastCommit: string | null
   pendingFiles: number | null
-}
-
-interface StoredSettings {
-  owner: string
-  repo: string
-  branch: string
-  intervalMinutes: number
-  enabled: boolean
-  tokenEnc: string | null
-}
-
-interface StoredState {
-  repoKey: string
-  files: FileState
-  lastCommit: string | null
-  lastSyncAt: string | null
-}
-
-const DEFAULT_SETTINGS: StoredSettings = {
-  owner: '',
-  repo: 'algo-solutions',
-  branch: 'main',
-  intervalMinutes: 5,
-  enabled: false,
-  tokenEnc: null
 }
 
 let settings: StoredSettings | null = null
@@ -108,8 +92,9 @@ function maskToken(enc: string | null): boolean {
 }
 
 export async function loadSettings(): Promise<void> {
-  settings = await readJson<StoredSettings>(settingsPath(), DEFAULT_SETTINGS)
-  state = await readJson<StoredState | null>(statePath(), null)
+  // 这两份文件可能被手改或写坏：逐字段校验后再用
+  settings = sanitizeStoredSettings(await readJson<unknown>(settingsPath(), null))
+  state = sanitizeSyncState(await readJson<unknown>(statePath(), null))
   // 冒烟 / 联调用：token 来自环境变量，不落盘，只在本次运行内生效。
   // 正式安装包里读不到这几个开关——否则一个环境变量就能让安装包拿指定的 token 去同步
   const env = testEnv('ALGO_SYNC_TOKEN')
@@ -138,16 +123,18 @@ export function getStatus(): SyncStatus {
   return status
 }
 
-export async function saveSettings(patch: Partial<SyncSettings> & { token?: string }): Promise<SyncSettings> {
-  const current = settings ?? DEFAULT_SETTINGS
-  const next: StoredSettings = {
-    owner: patch.owner ?? current.owner,
-    repo: patch.repo ?? current.repo,
-    branch: patch.branch ?? current.branch,
-    intervalMinutes: Math.min(60, Math.max(1, patch.intervalMinutes ?? current.intervalMinutes)),
-    enabled: patch.enabled ?? current.enabled,
-    tokenEnc: patch.token ? encryptToken(patch.token) : current.tokenEnc
-  }
+/**
+ * 保存设置。patch 来自 IPC，先整份校验：有一个字段不合法就拒绝，任何字段都不会被改掉。
+ * 令牌留空表示不修改；clearToken: true 清除已保存的令牌。
+ */
+export async function saveSettings(patch: unknown): Promise<SyncSettings> {
+  const { settings: next, errors, token, clearToken } = applySettingsPatch(
+    settings ?? DEFAULT_SETTINGS,
+    patch
+  )
+  if (errors.length > 0) throw new Error(errors.map((error) => error.message).join('；'))
+  if (token !== undefined) next.tokenEnc = encryptToken(token)
+  else if (clearToken) next.tokenEnc = null
   settings = next
   await writeJson(settingsPath(), next)
   refreshStatus()
@@ -164,7 +151,8 @@ function config(): GithubConfig | null {
 
 function broadcast(): void {
   for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send('sync:status', status)
+    // 状态更新常常紧接着「关窗口」：窗口正在销毁时再发消息会抛错
+    if (!win.isDestroyed()) win.webContents.send('sync:status', status)
   }
 }
 
@@ -184,12 +172,16 @@ function refreshStatus(): void {
   }
 }
 
-export async function testConnection(patch?: { owner?: string; repo?: string; branch?: string; token?: string }): Promise<{ login: string; private: boolean }> {
+/** 测试连接用的字段和保存时是同一套规则：字段会被拼进 API 路径，没有「只是测一下」的豁免 */
+export async function testConnection(patch?: unknown): Promise<{ login: string; private: boolean }> {
   const base = config()
-  const token = patch?.token ?? base?.token ?? ''
-  const owner = patch?.owner ?? settings?.owner ?? ''
-  const repo = patch?.repo ?? settings?.repo ?? ''
-  const branch = patch?.branch ?? settings?.branch ?? 'main'
+  const { settings: candidate, errors, token: newToken } = applySettingsPatch(
+    settings ?? DEFAULT_SETTINGS,
+    patch ?? {}
+  )
+  if (errors.length > 0) throw new Error(errors.map((error) => error.message).join('；'))
+  const token = newToken ?? base?.token ?? ''
+  const { owner, repo, branch } = candidate
   if (!token || !owner || !repo) throw new Error('仓库或令牌还没填完')
   return checkAccess({ owner, repo, branch, token })
 }
@@ -267,7 +259,13 @@ export function restartTimer(): void {
   }
   const s = settings
   if (!s?.enabled) return
-  const intervalMs = Math.max(1, s.intervalMinutes) * 60_000
+  // 设置在读写两端都校验过；这里是最后一道闸：间隔不合法就不开定时器，
+  // 而不是让 setInterval(NaN) 变成 1 毫秒一次、不停地打 GitHub
+  const intervalMs = s.intervalMinutes * 60_000
+  if (!Number.isFinite(intervalMs) || intervalMs < INTERVAL_RANGE.min * 60_000) {
+    console.error(`[sync] 同步间隔不合法（${String(s.intervalMinutes)}），定时同步没有启动`)
+    return
+  }
   timer = setInterval(() => {
     void syncNow()
   }, intervalMs)

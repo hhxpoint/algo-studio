@@ -2,6 +2,9 @@ import type { FileChange } from './files'
 
 const API = 'https://api.github.com'
 
+/** 路径段一律做 URL 编码。分支名可以带斜杠（release/v1），不编码就成了两层路径 */
+const seg = (value: string): string => encodeURIComponent(value)
+
 export interface GithubConfig {
   owner: string
   repo: string
@@ -64,10 +67,10 @@ interface CommitResponse {
 
 export async function getHead(cfg: GithubConfig): Promise<{ commitSha: string; treeSha: string } | null> {
   try {
-    const ref = await call<RefResponse>(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/ref/heads/${cfg.branch}`)
+    const ref = await call<RefResponse>(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/ref/heads/${seg(cfg.branch)}`)
     const commit = await call<CommitResponse>(
       cfg,
-      `/repos/${cfg.owner}/${cfg.repo}/git/commits/${ref.object.sha}`
+      `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/commits/${ref.object.sha}`
     )
     return { commitSha: commit.sha, treeSha: commit.tree.sha }
   } catch (err) {
@@ -102,7 +105,7 @@ export async function pushChanges(
       continue
     }
     if (!change.content) continue
-    const blob = await call<{ sha: string }>(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/blobs`, {
+    const blob = await call<{ sha: string }>(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/blobs`, {
       method: 'POST',
       body: JSON.stringify({ content: change.content.toString('base64'), encoding: 'base64' })
     })
@@ -110,12 +113,12 @@ export async function pushChanges(
     tree.push({ path: change.path, mode: '100644', type: 'blob', sha: blob.sha })
   }
 
-  const newTree = await call<{ sha: string }>(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/trees`, {
+  const newTree = await call<{ sha: string }>(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/trees`, {
     method: 'POST',
     body: JSON.stringify(head ? { base_tree: head.treeSha, tree } : { tree })
   })
 
-  const commit = await call<CommitResponse>(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/commits`, {
+  const commit = await call<CommitResponse>(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/commits`, {
     method: 'POST',
     body: JSON.stringify({
       message,
@@ -125,13 +128,14 @@ export async function pushChanges(
   })
 
   if (head) {
-    await call(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/refs/heads/${cfg.branch}`, {
+    await call(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/refs/heads/${seg(cfg.branch)}`, {
       method: 'PATCH',
       body: JSON.stringify({ sha: commit.sha, force: false })
     })
   } else {
-    await call(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/refs`, {
+    await call(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}/git/refs`, {
       method: 'POST',
+      // 请求体里的分支名是数据，不是 URL：这里不能编码
       body: JSON.stringify({ ref: `refs/heads/${cfg.branch}`, sha: commit.sha })
     })
   }
@@ -146,7 +150,7 @@ export async function pushChanges(
 
 /** 校验 token 与仓库是否可用，设置面板点「测试连接」时用 */
 export async function checkAccess(cfg: GithubConfig): Promise<{ login: string; private: boolean }> {
-  const repo = await call<{ full_name: string; private: boolean }>(cfg, `/repos/${cfg.owner}/${cfg.repo}`)
+  const repo = await call<{ full_name: string; private: boolean }>(cfg, `/repos/${seg(cfg.owner)}/${seg(cfg.repo)}`)
   const user = await call<{ login: string }>(cfg, '/user')
   return { login: `${user.login} · ${repo.full_name}`, private: repo.private }
 }

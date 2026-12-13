@@ -1,7 +1,11 @@
+import { readBodyCapped } from '../net'
 import type { ProblemDetail, ProblemBrief, Sample } from './types'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
+
+/** 洛谷的题目页面有几 MB，再大就不正常了 */
+const MAX_PAGE_BYTES = 16 * 1024 * 1024
 
 const DIFFICULTY_CN = ['', '入门', '普及-', '普及/提高-', '普及+/提高', '提高+/省选-', '省选/NOI-', 'NOI/NOI+']
 
@@ -73,6 +77,9 @@ async function fetchWithCookies(url: string): Promise<string> {
   let current = url
 
   for (let hop = 0; hop < 6; hop++) {
+    // 每一跳都看一眼地址：重定向是对方给的，不能它说去哪就去哪
+    const target = new URL(current)
+    if (!isLuoguUrl(target)) throw new Error(`洛谷把请求跳到了别处（${target.host}），已停止`)
     const cookie = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
     const res = await fetch(current, {
       redirect: 'manual',
@@ -97,10 +104,18 @@ async function fetchWithCookies(url: string): Promise<string> {
       continue
     }
     if (!res.ok) throw new Error(`洛谷返回 ${res.status}`)
-    return res.text()
+    return readBodyCapped(res, MAX_PAGE_BYTES)
   }
 
   throw new Error('洛谷重定向太多次，可能是反爬策略变了')
+}
+
+/** 只在洛谷自己的站点里跟着跳转：跳到别处（尤其是内网地址）就停 */
+export function isLuoguUrl(url: URL): boolean {
+  return (
+    url.protocol === 'https:' &&
+    (url.hostname === 'luogu.com.cn' || url.hostname.endsWith('.luogu.com.cn'))
+  )
 }
 
 export async function fetchProblem(pid: string): Promise<ProblemDetail> {

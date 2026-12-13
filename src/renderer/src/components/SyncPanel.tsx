@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { SyncSettingsPatch } from '../../../shared/api'
 import { useSync } from '../state/syncStore'
 
 export default function SyncPanel({ onClose }: { onClose: () => void }) {
@@ -25,7 +26,7 @@ export default function SyncPanel({ onClose }: { onClose: () => void }) {
     setEnabled(settings?.enabled ?? false)
   }, [settings])
 
-  const patch = (): Record<string, unknown> => ({
+  const patch = (): SyncSettingsPatch => ({
     owner: owner.trim(),
     repo: repo.trim(),
     branch: branch.trim() || 'main',
@@ -95,13 +96,25 @@ export default function SyncPanel({ onClose }: { onClose: () => void }) {
             className="ghost-btn"
             disabled={busy}
             onClick={() => {
-              void test(patch() as never)
+              void test(patch())
                 .then((msg) => setProbe(`连接成功：${msg}`))
                 .catch(() => setProbe(null))
             }}
           >
             测试连接
           </button>
+          {/* 令牌存进去之后，这里是唯一能把它删掉的地方 */}
+          {settings?.hasToken && (
+            <button
+              className="ghost-btn"
+              disabled={busy}
+              title="删掉本机保存的令牌，不影响 GitHub 上的仓库"
+              data-testid="sync-clear-token"
+              onClick={() => void save({ clearToken: true })}
+            >
+              清除令牌
+            </button>
+          )}
           <button
             className="ghost-btn"
             disabled={busy || !settings?.enabled}
@@ -110,7 +123,7 @@ export default function SyncPanel({ onClose }: { onClose: () => void }) {
             立即同步
           </button>
           <span className="sync-spacer" />
-          <button className="primary-btn" disabled={busy} onClick={() => void save(patch() as never)}>
+          <button className="primary-btn" disabled={busy} onClick={() => void save(patch())}>
             {busy ? '保存中…' : '保存'}
           </button>
         </div>

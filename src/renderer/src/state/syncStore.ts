@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SyncSettings, SyncStatus } from '../../../shared/api'
+import type { SyncSettings, SyncSettingsPatch, SyncStatus } from '../../../shared/api'
 
 interface SyncState {
   status: SyncStatus | null
@@ -11,9 +11,9 @@ interface SyncState {
   init: () => Promise<void>
   setStatus: (status: SyncStatus) => void
   setOpen: (open: boolean) => void
-  save: (patch: Partial<SyncSettings> & { token?: string }) => Promise<void>
+  save: (patch: SyncSettingsPatch) => Promise<void>
   syncNow: () => Promise<void>
-  test: (patch: Partial<SyncSettings> & { token?: string }) => Promise<string>
+  test: (patch: SyncSettingsPatch) => Promise<string>
 }
 
 export const useSync = create<SyncState>((set) => ({

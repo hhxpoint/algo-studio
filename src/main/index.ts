@@ -6,7 +6,7 @@ import { testEnv } from './core/test-hooks'
 import { openExternal } from './external'
 import { handle } from './ipc/guard'
 import { registerWorkspaceIpc, openWorkspace, stopWorkspaceWatcher } from './ipc/workspace'
-import { registerSessionIpc, readSession } from './ipc/session'
+import { registerSessionIpc, sessionRoot } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
 import { registerSyncIpc } from './ipc/sync'
@@ -180,9 +180,10 @@ if (!gotLock) {
     await loadSettings()
     startScheduler()
 
-    // 启动时预置工作区：先授权目录并并行扫描，窗口不用等文件树读完才出现
+    // 启动时预置工作区：先授权目录并并行扫描，窗口不用等文件树读完才出现。
+    // 上次的目录已经不在了就不恢复（sessionRoot 会判断）。
     const presetDir = testEnv('ALGO_OPEN_DIR')
-    const restoreDir = presetDir ?? (await readSession())?.root ?? null
+    const restoreDir = presetDir ?? (await sessionRoot())
     const restoring = restoreDir
       ? openWorkspace(restoreDir)
           .then(() => {

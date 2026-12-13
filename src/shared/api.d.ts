@@ -117,6 +117,12 @@ export interface SyncSettings {
   enabled: boolean
 }
 
+/**
+ * 修改同步设置。没提供的字段保持原样；token 留空表示不修改；
+ * clearToken 为 true 时删掉本机保存的令牌。主进程会逐字段校验，不合法就整份拒绝。
+ */
+export type SyncSettingsPatch = Partial<SyncSettings> & { token?: string; clearToken?: boolean }
+
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'ok' | 'error' | 'disabled'
   message: string
@@ -144,9 +150,9 @@ declare global {
       ojCreate: (oj: OjId, id: string) => Promise<CreateProblemResult>
       syncSettings: () => Promise<SyncSettings>
       syncStatus: () => Promise<SyncStatus>
-      syncSave: (patch: Partial<SyncSettings> & { token?: string }) => Promise<SyncSettings>
+      syncSave: (patch: SyncSettingsPatch) => Promise<SyncSettings>
       syncNow: () => Promise<SyncStatus>
-      syncTest: (patch?: Partial<SyncSettings> & { token?: string }) => Promise<{
+      syncTest: (patch?: SyncSettingsPatch) => Promise<{
         login: string
         private: boolean
       }>
