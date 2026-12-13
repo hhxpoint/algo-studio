@@ -34,13 +34,68 @@ export interface RunResult {
 }
 
 const DEFAULT_TIME_LIMIT = 2000
+const MAX_TIME_LIMIT = 60_000
 const DEFAULT_OUTPUT_LIMIT = 512 * 1024
+const MAX_OUTPUT_LIMIT = 8 * 1024 * 1024
 const CPP_FLAGS = ['-O2', '-std=c++17', '-Wall', '-static-libgcc', '-static-libstdc++']
+
+export interface Limits {
+  timeLimitMs: number
+  outputLimitBytes: number
+}
+
+/**
+ * 这两个值来自渲染进程，按「没给 / 给了 / 大得离谱」三种情况处理：
+ * - 非数字、0、负数都当作没给。它们以前会原样传给 setTimeout，等于 0ms，
+ *   程序还没起跑就判 TLE；
+ * - 正常的正数四舍五入后原样使用；
+ * - 特别大的数等于不设限，所以要有上限。
+ */
+export function resolveLimits(timeLimitMs?: unknown, outputLimitBytes?: unknown): Limits {
+  return {
+    timeLimitMs: normalizeLimit(timeLimitMs, MAX_TIME_LIMIT, DEFAULT_TIME_LIMIT),
+    outputLimitBytes: normalizeLimit(outputLimitBytes, MAX_OUTPUT_LIMIT, DEFAULT_OUTPUT_LIMIT)
+  }
+}
+
+function normalizeLimit(value: unknown, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return fallback
+  return Math.min(max, Math.round(value))
+}
+
+/**
+ * taskkill 按 Windows 的代码页输出（中文系统是 GBK）。直接当 UTF-8 解码会变成乱码，
+ * 写进日志后谁也看不懂，所以先严格按 UTF-8 试，不行再按 GBK 试。
+ */
+function decodeConsoleOutput(data: Buffer): string {
+  for (const encoding of ['utf-8', 'gbk']) {
+    try {
+      return new TextDecoder(encoding, { fatal: true }).decode(data)
+    } catch {
+      // 不是这种编码，试下一种
+    }
+  }
+  return data.toString('utf8')
+}
 
 /** Windows 上只杀父进程会留下一堆孤儿；必须按进程树杀 */
 export function killTree(pid: number): void {
   if (process.platform === 'win32') {
-    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {})
+    execFile(
+      'taskkill',
+      ['/pid', String(pid), '/T', '/F'],
+      { windowsHide: true, encoding: 'buffer' },
+      (err, stdout, stderr) => {
+        // 128 = 进程已经自己退出了，不算错；真正的失败要留痕，
+        // 否则界面上只会看到「一直在运行」，日志里什么都查不到
+        if (err && err.code !== 128) {
+          const detail = decodeConsoleOutput(
+            Buffer.isBuffer(stderr) && stderr.length ? stderr : (stdout as Buffer)
+          ).trim()
+          console.warn(`[runner] 按进程树结束 ${pid} 失败（code=${err.code}）: ${detail || err.message}`)
+        }
+      }
+    )
   } else {
     try {
       process.kill(-pid, 'SIGKILL')
@@ -49,6 +104,11 @@ export function killTree(pid: number): void {
     }
   }
 }
+
+/** 强杀之后等这么久还没结束，就不依赖 taskkill，直接用进程句柄终止 */
+const FORCE_KILL_DELAY = 2000
+/** 再等这么久仍未结束，就关掉管道并把已有结果交还给界面，不能让「运行中…」永远挂着 */
+const GIVE_UP_DELAY = 6000
 
 interface ExecResult {
   code: number | null
@@ -71,10 +131,15 @@ interface ExecOptions {
 function execWithLimits(file: string, args: string[], opts: ExecOptions): Promise<ExecResult> {
   return new Promise((resolve) => {
     const started = Date.now()
-    let stdout = ''
-    let stderr = ''
+    // 输出先按字节攒着，结束时再整体解码。逐 chunk 调 toString('utf8') 会把
+    // 恰好跨在两个 chunk 上的多字节字符（中文、emoji）切成 U+FFFD。
+    const outChunks: Buffer[] = []
+    const errChunks: Buffer[] = []
+    let receivedBytes = 0
+    let spawnError = ''
     let truncated = false
     let timedOut = false
+    let stopped = false
     let settled = false
 
     const child = spawn(file, args, {
@@ -84,6 +149,9 @@ function execWithLimits(file: string, args: string[], opts: ExecOptions): Promis
       env: opts.env
     })
 
+    const decode = (chunks: Buffer[], tail: string): string =>
+      Buffer.concat(chunks).toString('utf8') + tail
+
     const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
       if (settled) return
       settled = true
@@ -91,23 +159,53 @@ function execWithLimits(file: string, args: string[], opts: ExecOptions): Promis
       resolve({
         code,
         signal,
-        stdout,
-        stderr,
+        stdout: decode(outChunks, ''),
+        stderr: decode(errChunks, spawnError),
         timedOut,
         truncated,
         timeMs: Date.now() - started
       })
     }
 
+    /**
+     * 超时和输出越限都走这里，而且全程只执行一次。
+     *
+     * 输出越限之后数据还会继续到：如果每个 chunk 都去拉一个 taskkill，而一次 taskkill 要
+     * 将近一秒，几百毫秒里就能堆出几百个 taskkill，互相拖死，程序反而迟迟杀不掉
+     * （实测 12 秒内拉起 582 个）。之后的 chunk 直接丢弃就好，不必重复动手。
+     */
+    const stop = (): void => {
+      if (stopped) return
+      stopped = true
+      if (child.pid) killTree(child.pid)
+      // taskkill 依赖 WMI，可能被策略拦截，也可能迟迟不返回。逐级兜底。
+      const forceKill = setTimeout(() => {
+        if (settled) return
+        child.kill('SIGKILL')
+      }, FORCE_KILL_DELAY)
+      forceKill.unref?.()
+      const giveUp = setTimeout(() => {
+        if (settled) return
+        // 到这一步还活着已经是个例：关掉我们这一端的管道（它下一次写就会失败），
+        // 带着已知的超时 / 截断标记把结果交还，不让界面永远停在「运行中…」
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        child.stdin?.destroy()
+        finish(child.exitCode, child.signalCode)
+      }, GIVE_UP_DELAY)
+      giveUp.unref?.()
+    }
+
     const absorb = (chunk: Buffer, sink: 'out' | 'err'): void => {
-      if (stdout.length + stderr.length >= opts.outputLimitBytes) {
+      receivedBytes += chunk.length
+      if (receivedBytes > opts.outputLimitBytes) {
+        // 超限后不再追加，也不再等它自己结束：输出炸弹必须当场杀掉
         truncated = true
-        if (!timedOut && child.pid) killTree(child.pid)
+        stop()
         return
       }
-      const text = chunk.toString('utf8')
-      if (sink === 'out') stdout += text
-      else stderr += text
+      if (sink === 'out') outChunks.push(chunk)
+      else errChunks.push(chunk)
     }
 
     child.stdout?.on('data', (c: Buffer) => absorb(c, 'out'))
@@ -115,17 +213,21 @@ function execWithLimits(file: string, args: string[], opts: ExecOptions): Promis
 
     const timer = setTimeout(() => {
       timedOut = true
-      if (child.pid) killTree(child.pid)
+      stop()
     }, opts.timeLimitMs)
 
     child.on('error', (err) => {
-      stderr += `\n${String(err)}`
+      spawnError += `\n${String(err)}`
       finish(null, null)
     })
     child.on('close', (code, signal) => finish(code, signal))
 
     if (child.stdin) {
-      // 样例输入直接喂进去；用户程序如果不等输入也不会卡住
+      // 样例输入直接喂进去；用户程序如果不等输入也不会卡住。
+      // 没写完的那部分会在子进程退出后以 EPIPE / EOF 收场（Windows 上是 write EOF）——
+      // 这是「程序没读完输入」的正常结局，不是主进程的错误。不接住的话它会变成
+      // 主进程的未捕获异常，整个应用弹出脚本错误对话框。
+      child.stdin.on('error', () => {})
       child.stdin.end(opts.stdin ?? '')
     }
   })
@@ -140,10 +242,38 @@ interface Prepared {
   cached: boolean
 }
 
-/** 源码内容 + 编译器 + 参数的指纹；任何一项变了都必须重新编译 */
-async function sourceFingerprint(file: string, extra: string): Promise<string> {
-  const source = await fs.readFile(file)
-  return createHash('sha1').update(source).update('\0').update(extra).digest('hex').slice(0, 16)
+/**
+ * 编译缓存的键：源码内容 + 编译器 + 参数，任何一项变了都必须重新编译。
+ * 编译器不只看路径：升级安装包会原地替换内置的 GCC，路径不变但已经是另一个编译器，
+ * 所以把 g++ 本体的大小和修改时间也算进去。
+ */
+export function compileCacheKey(
+  source: Buffer,
+  gpp: string,
+  flags: readonly string[],
+  compiler: { size: number; mtimeMs: number } | null
+): string {
+  const stamp = compiler ? `${compiler.size}:${Math.trunc(compiler.mtimeMs)}` : 'unknown'
+  return createHash('sha1')
+    .update(source)
+    .update('\0')
+    .update(gpp)
+    .update('\0')
+    .update(flags.join(' '))
+    .update('\0')
+    .update(stamp)
+    .digest('hex')
+    .slice(0, 16)
+}
+
+async function readCompilerStamp(gpp: string): Promise<{ size: number; mtimeMs: number } | null> {
+  try {
+    const stat = await fs.stat(gpp)
+    return { size: stat.size, mtimeMs: stat.mtimeMs }
+  } catch {
+    // 编译器不存在：让后面的编译去报错，这里不拦
+    return null
+  }
 }
 
 async function readTextSafe(file: string): Promise<string> {
@@ -177,15 +307,15 @@ async function pruneStaleArtifacts(buildDir: string, stem: string, keepHash: str
 async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessEnv): Promise<Prepared> {
   const source = params.file
   const stem = basename(source, extname(source))
-  const timeLimitMs = params.timeLimitMs ?? DEFAULT_TIME_LIMIT
-  const outputLimitBytes = params.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT
+  const { outputLimitBytes } = resolveLimits(params.timeLimitMs, params.outputLimitBytes)
   const cwd = buildDir
 
   if (params.lang === 'cpp') {
     const gpp = bundledGpp() ?? 'g++'
     let hash = 'fallback'
     try {
-      hash = await sourceFingerprint(source, `${gpp}\0${CPP_FLAGS.join(' ')}`)
+      const [content, compiler] = await Promise.all([fs.readFile(source), readCompilerStamp(gpp)])
+      hash = compileCacheKey(content, gpp, CPP_FLAGS, compiler)
     } catch {
       // 源码读不到就让编译器去报错，别在这里吞掉原因
     }
@@ -302,6 +432,7 @@ export async function runOnce(params: RunParams): Promise<RunResult> {
     TMPDIR: tempDir
   })
 
+  const limits = resolveLimits(params.timeLimitMs, params.outputLimitBytes)
   const prepared = await prepare(params, params.buildDir, env)
   if (prepared.compileFailed) {
     return {
@@ -321,8 +452,8 @@ export async function runOnce(params: RunParams): Promise<RunResult> {
   const exec = await execWithLimits(prepared.executable, prepared.args, {
     cwd: join(params.buildDir),
     stdin: params.stdin,
-    timeLimitMs: params.timeLimitMs ?? DEFAULT_TIME_LIMIT,
-    outputLimitBytes: params.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT,
+    timeLimitMs: limits.timeLimitMs,
+    outputLimitBytes: limits.outputLimitBytes,
     env
   })
 

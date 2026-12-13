@@ -102,7 +102,10 @@ export interface ProblemDetail extends ProblemBrief {
 
 export interface CreateProblemResult {
   dir: string
+  /** 这次真正写下去的文件 */
   files: string[]
+  /** 已经存在、因此没有动的文件（不覆盖已有题解） */
+  skipped: string[]
 }
 
 export interface SyncSettings {
@@ -113,6 +116,12 @@ export interface SyncSettings {
   hasToken: boolean
   enabled: boolean
 }
+
+/**
+ * 修改同步设置。没提供的字段保持原样；token 留空表示不修改；
+ * clearToken 为 true 时删掉本机保存的令牌。主进程会逐字段校验，不合法就整份拒绝。
+ */
+export type SyncSettingsPatch = Partial<SyncSettings> & { token?: string; clearToken?: boolean }
 
 export interface SyncStatus {
   state: 'idle' | 'syncing' | 'ok' | 'error' | 'disabled'
@@ -141,9 +150,9 @@ declare global {
       ojCreate: (oj: OjId, id: string) => Promise<CreateProblemResult>
       syncSettings: () => Promise<SyncSettings>
       syncStatus: () => Promise<SyncStatus>
-      syncSave: (patch: Partial<SyncSettings> & { token?: string }) => Promise<SyncSettings>
+      syncSave: (patch: SyncSettingsPatch) => Promise<SyncSettings>
       syncNow: () => Promise<SyncStatus>
-      syncTest: (patch?: Partial<SyncSettings> & { token?: string }) => Promise<{
+      syncTest: (patch?: SyncSettingsPatch) => Promise<{
         login: string
         private: boolean
       }>
@@ -164,6 +173,10 @@ declare global {
       updateInstall: () => Promise<UpdateStatus | null>
       onUpdateStatus: (handler: (status: UpdateStatus) => void) => () => void
       smokeMode: boolean
+      /** 关窗口前主进程的问询：check = 有几个没保存的；save = 把没保存的都写盘后还剩几个 */
+      onCloseRequest: (
+        handler: (action: 'check' | 'save') => Promise<{ dirty: number; error?: string | null }>
+      ) => () => void
       onSyncStatus: (handler: (status: SyncStatus) => void) => () => void
     }
   }

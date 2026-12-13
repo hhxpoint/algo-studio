@@ -177,6 +177,36 @@ describe('pushChanges（fetch 打桩）', () => {
     expect(treeBody.tree).toEqual([{ path: 'gone.cpp', mode: '100644', type: 'blob', sha: null }])
   })
 
+  it('带斜杠的分支名：URL 里编码成一段，请求体里原样', async () => {
+    // 空仓：取分支引用那一步 404，于是走「新建分支引用」那条路
+    const queue = [
+      { ok: false, status: 404, statusText: 'Not Found', json: async () => ({}) },
+      { ok: true, status: 200, statusText: 'OK', json: async () => ({ sha: 'blob1' }) },
+      { ok: true, status: 200, statusText: 'OK', json: async () => ({ sha: 'tree2' }) },
+      { ok: true, status: 200, statusText: 'OK', json: async () => ({ sha: 'commit2', tree: { sha: 'tree2' } }) },
+      { ok: true, status: 200, statusText: 'OK', json: async () => ({ ref: 'refs/heads/release/v1' }) }
+    ]
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init })
+        return queue.shift()
+      })
+    )
+
+    await pushChanges(
+      { ...cfg, branch: 'release/v1' },
+      [{ path: 'a.cpp', sha: 's', content: Buffer.from('x') }],
+      'm'
+    )
+
+    // 不编码的话 release/v1 会被当成两层路径，取到别的资源
+    expect(calls[0].url).toContain('/git/ref/heads/release%2Fv1')
+    // 请求体里的分支名是数据：编码了就会建出一个名字里带 %2F 的分支
+    expect(JSON.parse(String(calls.at(-1)!.init?.body)).ref).toBe('refs/heads/release/v1')
+  })
+
   it('GitHub 报错时把 message 带出来', async () => {
     vi.stubGlobal(
       'fetch',

@@ -1,3 +1,4 @@
+import { readBodyCapped } from '../net'
 import { htmlToMarkdown } from './html2md'
 import type { ProblemBrief, ProblemDetail, Sample } from './types'
 
@@ -115,7 +116,7 @@ async function post(query: string, variables: Record<string, unknown>, op: strin
     signal: AbortSignal.timeout(15000)
   })
   if (!res.ok) throw new Error(`力扣接口返回 ${res.status}`)
-  const json = (await res.json()) as { errors?: { message: string }[] }
+  const json = JSON.parse(await readBodyCapped(res, 8 * 1024 * 1024)) as { errors?: { message: string }[] }
   if (json.errors?.length) throw new Error(`力扣接口报错：${json.errors[0].message}`)
   return json
 }

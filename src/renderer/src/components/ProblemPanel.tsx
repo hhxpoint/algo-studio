@@ -15,7 +15,7 @@ export default function ProblemPanel() {
   const detailLoading = useOj((s) => s.detailLoading)
   const error = useOj((s) => s.error)
   const creating = useOj((s) => s.creating)
-  const createdDir = useOj((s) => s.createdDir)
+  const created = useOj((s) => s.created)
   const setOj = useOj((s) => s.setOj)
   const setKeyword = useOj((s) => s.setKeyword)
   const search = useOj((s) => s.search)
@@ -24,6 +24,16 @@ export default function ProblemPanel() {
   const create = useOj((s) => s.create)
 
   const html = useMemo(() => (detail ? renderMarkdown(detail.content) : ''), [detail])
+
+  // 这道题的目录建过一次之后，按钮的实际作用就是「打开已有的题解」：主进程不会覆盖任何已有文件
+  const createLabel = creating ? '创建中…' : created ? '打开题解文件' : '创建题解文件'
+  const createdMessage = created
+    ? created.created === 0
+      ? `题解目录已存在，没有改动任何文件：${created.dir}`
+      : created.skipped > 0
+        ? `补建了 ${created.created} 个文件，${created.skipped} 个已有文件保持原样：${created.dir}`
+        : `已创建：${created.dir}`
+    : ''
 
   const fillSample = (index: number): void => {
     if (!detail) return
@@ -83,16 +93,17 @@ export default function ProblemPanel() {
             <button
               className="primary-btn"
               disabled={creating}
-              onClick={() => void create(detail.id)}
+              // 取题面、建题解用的都是 slug：力扣的 id 是题号（"1"），接口不认
+              onClick={() => void create(detail.slug)}
               data-testid="oj-create"
             >
-              {creating ? '创建中…' : '创建题解文件'}
+              {createLabel}
             </button>
-            <button className="ghost-btn" onClick={() => void open(detail.id)}>
+            <button className="ghost-btn" onClick={() => void open(detail.slug)}>
               刷新
             </button>
           </div>
-          {createdDir && <div className="oj-created">已创建：{createdDir}</div>}
+          {createdMessage && <div className="oj-created">{createdMessage}</div>}
 
           {detail.samples.length > 0 && (
             <div className="oj-samples">
@@ -122,7 +133,7 @@ export default function ProblemPanel() {
             </div>
           )}
           {results.map((p) => (
-            <button key={p.slug} className="oj-row" onClick={() => void open(p.id)}>
+            <button key={p.slug} className="oj-row" onClick={() => void open(p.slug)}>
               <span className="oj-row-id">{p.id}</span>
               <span className="oj-row-title">{p.title}</span>
               {p.difficulty && <span className="oj-row-diff">{p.difficulty}</span>}

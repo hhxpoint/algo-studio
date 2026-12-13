@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import { promisify } from 'node:util'
 import type { LspLanguage, LspSettings } from '../../../shared/lsp'
 import { bundledClangd, bundledGpp, bundledPyrightServer, withToolchainPath } from '../toolchains'
+import { testEnv } from '../test-hooks'
 
 const execFileAsync = promisify(execFile)
 
@@ -206,8 +207,9 @@ export async function detectServer(
 ): Promise<{ server: DetectedServer | null; hint: string | null }> {
   const { settings, env } = opts
 
-  // 冒烟 / 集成测试：用 Electron 自身当 Node 跑假 LSP 服务器
-  const fakeServer = env['ALGO_LSP_FAKE_SERVER']
+  // 冒烟 / 集成测试：用 Electron 自身当 Node 跑假 LSP 服务器。
+  // 这个开关只在非正式安装包里读得到——否则一个环境变量就能让安装包去执行指定路径上的脚本
+  const fakeServer = testEnv('ALGO_LSP_FAKE_SERVER')
   if (fakeServer) {
     return {
       server: {

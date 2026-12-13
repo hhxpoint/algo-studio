@@ -27,6 +27,7 @@ import {
 } from './theme/themes'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
 import { basename } from './utils/path'
+import { errorText } from './utils/errors'
 import type { LspLocation, LspStatus } from '../../shared/lsp'
 import type { UpdateStatus } from '../../shared/update'
 import type { TreeNode } from './types'
@@ -47,6 +48,11 @@ function flattenFiles(nodes: TreeNode[], out: TreeNode[] = []): TreeNode[] {
     else if (node.children) flattenFiles(node.children, out)
   }
   return out
+}
+
+/** 有未保存修改的文件路径。每次都从 store 现取：保存期间列表可能已经变了 */
+function dirtyPaths(): string[] {
+  return useWorkspace.getState().tabs.filter((tab) => tab.dirty).map((tab) => tab.path)
 }
 
 /** 光标单独订阅：它每次按键都变，不能让整个 App 跟着重渲染 */
@@ -138,7 +144,95 @@ export default function App() {
     return () => window.removeEventListener('resize', clampLayout)
   }, [])
 
+  /** 把一个文档写盘。不要求它是活动标签：关窗口前的「保存并关闭」要能一次存好几个 */
+  const saveDocument = useCallback(
+    async (path: string): Promise<number> => {
+      const content = documentText(path)
+      if (content === undefined) throw new Error('文档已经关闭')
+      const res = await window.api.writeFile(path, content)
+      // 写盘期间继续打字的那些改动仍然算没保存：以真正写下去的内容为基线
+      markSaved(path, content)
+      void window.api.lspSync({ file: path, content }).catch(() => {})
+      return res.bytes
+    },
+    [markSaved]
+  )
+
+  const save = useCallback(async () => {
+    const path = useWorkspace.getState().activePath
+    if (!path) return
+    try {
+      const bytes = await saveDocument(path)
+      notify(`已保存 · ${(bytes / 1024).toFixed(1)} KB`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [notify, saveDocument])
+
+  /** 把给定的文件逐个写盘，返回没存下来的。一个失败不牵连其余的：能救回来的都救 */
+  const saveEach = useCallback(
+    async (paths: string[]): Promise<{ path: string; message: string }[]> => {
+      const failed: { path: string; message: string }[] = []
+      for (const path of paths) {
+        try {
+          await saveDocument(path)
+        } catch (e) {
+          failed.push({ path, message: errorText(e) })
+        }
+      }
+      return failed
+    },
+    [saveDocument]
+  )
+
+  // 关窗口、退出应用、安装更新之前，主进程会先来问一句。
+  // 保存失败的文件名带回去，主进程据此决定要不要再问一次「仍然关闭？」。
+  useEffect(
+    () =>
+      window.api.onCloseRequest(async (action) => {
+        if (action === 'check') return { dirty: dirtyPaths().length }
+        const failed = await saveEach(dirtyPaths())
+        const remaining = dirtyPaths().length
+        // 保存期间又敲了字：不算出错，但也绝不能当成「都存好了」
+        if (failed.length === 0 && remaining > 0) {
+          return { dirty: remaining, error: '保存过程中文件又有新的修改' }
+        }
+        const first = failed[0]
+        return { dirty: remaining, error: first ? `${basename(first.path)}：${first.message}` : null }
+      }),
+    [saveEach]
+  )
+
+  /**
+   * 做会丢掉未保存修改的事之前先问清楚（关闭全部标签、切换目录）。
+   * 返回 true 表示可以继续。两条路：先全部保存，或者明确放弃；拿不准就什么都不做。
+   */
+  const confirmDiscardingUnsaved = useCallback(
+    async (action: string): Promise<boolean> => {
+      const dirty = dirtyPaths().length
+      if (dirty === 0) return true
+      const saveFirst = window.confirm(
+        `${dirty} 个文件有未保存的修改。\n\n确定 = 先保存，再${action}\n取消 = 不保存（会再确认一次）`
+      )
+      if (saveFirst) {
+        const failed = await saveEach(dirtyPaths())
+        // 有文件存不下来就不往下走，修改留在编辑器里
+        if (failed.length > 0) {
+          setError(`有 ${failed.length} 个文件没能保存：${failed.map((f) => basename(f.path)).join('、')}`)
+          return false
+        }
+        return true
+      }
+      return window.confirm(
+        `放弃这 ${dirty} 个文件的修改并${action}？\n\n确定 = 放弃并${action}\n取消 = 什么都不做`
+      )
+    },
+    [saveEach]
+  )
+
   const openFolder = useCallback(async () => {
+    // 先处理未保存的修改，再弹目录对话框：目录一旦选了，主进程那边就已经切换过去了
+    if (!(await confirmDiscardingUnsaved('切换目录'))) return
     try {
       const info = await window.api.openFolder()
       if (!info) return
@@ -148,7 +242,7 @@ export default function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [closeAll, setWorkspace])
+  }, [closeAll, confirmDiscardingUnsaved, setWorkspace])
 
   const openFile = useCallback(
     async (node: TreeNode) => {
@@ -168,20 +262,6 @@ export default function App() {
     },
     [activate, openTab]
   )
-
-  const save = useCallback(async () => {
-    const path = useWorkspace.getState().activePath
-    if (!path) return
-    const content = documentText(path) ?? ''
-    try {
-      const res = await window.api.writeFile(path, content)
-      markSaved(path, content)
-      void window.api.lspSync({ file: path, content }).catch(() => {})
-      notify(`已保存 · ${(res.bytes / 1024).toFixed(1)} KB`)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [markSaved, notify])
 
   const openLocation = useCallback(
     async (location: LspLocation) => {
@@ -415,7 +495,12 @@ export default function App() {
         hint: 'Ctrl+W',
         run: () => activePath && closeTabWithGuard(activePath)
       },
-      { id: 'close-all', label: '关闭全部标签', run: () => closeAll() },
+      {
+        id: 'close-all',
+        label: '关闭全部标签',
+        // 和单个标签一样：有没保存的修改就先问，别一键全丢
+        run: () => void confirmDiscardingUnsaved('关闭全部标签').then((ok) => ok && closeAll())
+      },
       {
         id: 'quick-open',
         label: '快速打开文件…',
@@ -439,6 +524,7 @@ export default function App() {
       checkUpdate,
       closeAll,
       closeTabWithGuard,
+      confirmDiscardingUnsaved,
       openFolder,
       restartLsp,
       runActive,
@@ -536,7 +622,7 @@ export default function App() {
           {side === 'files' ? (
             tree.length > 0 ? (
               <FileTree
-                key={rootName ?? ''}
+                key={root ?? ''}
                 tree={tree}
                 rootName={rootName ?? ''}
                 currentPath={activePath}

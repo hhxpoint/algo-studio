@@ -1,0 +1,741 @@
+import { app, type BrowserWindow } from 'electron'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { testEnv } from './core/test-hooks'
+import { externalOpenedForTest } from './external'
+import { FakeUpdater } from './core/update/fake-updater'
+import { CLOSE_PROBE_MODES, runCloseProbe } from './smoke-close'
+
+/**
+ * 冒烟测试 harness：真正启动构建产物，在渲染进程里点文件、跑样例、切主题、注入输入法事件，
+ * 渲染进程只要抛一个 console.error 就算失败。由 scripts/smoke.mjs 以 ALGO_SMOKE=1 触发。
+ *
+ * 它只在非正式安装包里可达：index.ts 用同一个 testEnv 门禁决定要不要调用这里。
+ * 环境变量一律通过 env() 读取，免得以后有人顺手写回 process.env，把门禁绕开。
+ */
+
+/** 冒烟期间读环境变量；正式安装包里恒为 undefined */
+const env = testEnv
+
+/**
+ * 冒烟里「有一个更新已经下载好」是演出来的：假的更新器不联网、不安装、不结束进程，只记下发生了什么。
+ * 只有 ALGO_SMOKE_FAKE_UPDATE=1 的那一轮用得到（关闭守卫探针）；其余轮次返回 null，走真实的更新器。
+ */
+let fakeUpdater: FakeUpdater | null = null
+
+/** index.ts 接线时调用 */
+export function smokeUpdater(): FakeUpdater | null {
+  if (env('ALGO_SMOKE_FAKE_UPDATE') !== '1') return null
+  fakeUpdater ??= new FakeUpdater()
+  return fakeUpdater
+}
+
+/**
+ * 把当前画面截到文件。
+ * 隐藏窗口的合成器不会因为 DOM 变化就重绘，capturePage 经常截到上一帧（标签数对不上就是这么来的）；
+ * 优先走 CDP 的 Page.captureScreenshot（直接从渲染器出图），失败再退回 capturePage。
+ */
+export async function captureToFile(
+  wc: {
+    capturePage: () => Promise<{ toPNG: () => Buffer }>
+    debugger: {
+      attach: (v: string) => void
+      detach: () => void
+      sendCommand: (m: string, p?: unknown) => Promise<unknown>
+    }
+  },
+  target: string
+): Promise<void> {
+  const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+    Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(label)), ms)
+        timer.unref?.()
+      })
+    ])
+
+  try {
+    wc.debugger.attach('1.3')
+    const result = (await withTimeout(
+      wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' }) as Promise<{ data: string }>,
+      15_000,
+      'CDP screenshot 超过 15s'
+    )) as { data: string }
+    await writeFile(target, Buffer.from(result.data, 'base64'))
+    return
+  } catch (err) {
+    console.warn(`[smoke] CDP 截图失败，回退 capturePage: ${String(err)}`)
+  } finally {
+    try {
+      wc.debugger.detach()
+    } catch {
+      // 本来就没挂上，忽略
+    }
+  }
+  const image = await withTimeout(wc.capturePage(), 15_000, 'capturePage 超过 15s')
+  await writeFile(target, image.toPNG())
+}
+
+/** 渲染进程一旦抛错，冒烟必须失败，而不是截一张“看起来正常”的空图 */
+export function runSmokeTest(win: BrowserWindow): void {
+  console.log(
+    `[smoke] 打包态=${app.isPackaged} defaultApp=${String(process.defaultApp)}（测试开关只在非打包态生效）`
+  )
+  const wc = win.webContents as unknown as NodeJS.EventEmitter & {
+    capturePage: () => Promise<{ toPNG: () => Buffer }>
+    executeJavaScript: (code: string) => Promise<unknown>
+    debugger: { attach: (v: string) => void; detach: () => void; sendCommand: (m: string, p?: unknown) => Promise<unknown> }
+  }
+  let rendererError: string | null = null
+
+  wc.on('console-message', (...args: unknown[]) => {
+    // Electron 新版是 (event, { level, message })，旧版是 (event, level, message, ...)
+    let level = 'info'
+    let message = ''
+    const detail = args.find(
+      (a) => a !== null && typeof a === 'object' && 'message' in (a as Record<string, unknown>)
+    ) as { level?: string; message?: string } | undefined
+    if (detail) {
+      level = String(detail.level ?? 'info')
+      message = String(detail.message ?? '')
+    } else if (typeof args[1] === 'number') {
+      message = String(args[2] ?? '')
+    }
+    const line = `[smoke][console:${level}] ${message}`
+    if (level === 'error') rendererError ??= line
+    console.log(line)
+  })
+
+  wc.once('did-fail-load', (...args: unknown[]) => {
+    const [, code, desc, url] = args as [unknown, number, string, string]
+    rendererError = `did-fail-load ${code} ${desc} ${url}`
+  })
+
+  // 任何一步卡住都必须有个总闸：冒烟挂死比冒烟失败更难查
+  let finished = false
+  const finish = (code: number): void => {
+    if (finished) return
+    finished = true
+    app.exit(code)
+  }
+  const watchdog = setTimeout(() => {
+    console.error('[smoke] 超过 120s 未完成，强制退出')
+    finish(2)
+  }, 120_000)
+
+  wc.once('did-finish-load', () => {
+    // 关闭守卫探针不等界面稳定（它自己轮询就绪），启动得快一些
+    const bootDelay = env('ALGO_SMOKE_CLOSE_PROBE') ? 500 : 2500
+    setTimeout(() => {
+      void (async () => {
+        const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+        // 关闭守卫探针（scripts/smoke.mjs 逐个场景各启动一轮）：只做这一件事，其余步骤都不跑。
+        // 窗口一旦关掉进程就没了，后面的截图、题库、运行都无从谈起。
+        const probe = env('ALGO_SMOKE_CLOSE_PROBE')
+        if (probe) {
+          const mode = CLOSE_PROBE_MODES.find((candidate) => candidate === probe)
+          if (!mode) rendererError ??= `未知的关闭守卫探针场景：${probe}`
+          else {
+            await runCloseProbe({
+              mode,
+              win,
+              updater: fakeUpdater,
+              evalInPage: (code) => wc.executeJavaScript(code),
+              sleep,
+              fail: (reason) => {
+                // 每一条都打出来：一轮里可能有几处不对，只报第一条会让人修一处、跑一次
+                console.error(`[smoke] 探针断言失败：${reason}`)
+                rendererError ??= reason
+              }
+            })
+          }
+          return
+        }
+
+        // 让冒烟真正走一遍「点开若干个文件」，而不是只截一张空壳界面
+        const clickCount = Number(env('ALGO_SMOKE_CLICK_FILES') ?? '0')
+        if (clickCount > 0) {
+          for (let i = 0; i < clickCount; i++) {
+            const clicked = await wc.executeJavaScript(
+              `(() => { const els = [...document.querySelectorAll('[data-type="file"]')]; const el = els[${i}]; if (!el) return false; el.click(); return true })()`
+            )
+            console.log(`[smoke] 打开第 ${i + 1} 个文件: ${clicked ? 'ok' : '无更多文件节点'}`)
+            await new Promise((r) => setTimeout(r, 700))
+          }
+        }
+        const ensureFile = async (suffix: string): Promise<string> => {
+          const clicked = await wc.executeJavaScript(`(() => {
+            const el = [...document.querySelectorAll('[data-type="file"]')]
+              .find((e) => ((e.getAttribute('data-path') || '').toLowerCase()).endsWith(${JSON.stringify(suffix.toLowerCase())}))
+            if (!el) return false
+            el.click()
+            return true
+          })()`)
+          console.log(`[smoke] 打开 ${suffix}: ${clicked}`)
+          await sleep(800)
+          return (await wc.executeJavaScript(
+            `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? ''`
+          )) as string
+        }
+
+        // 诊断用：把任意表达式丢进渲染进程跑一遍并打日志
+        const evalCode = env('ALGO_SMOKE_EVAL')
+        if (evalCode) {
+          const result = await wc.executeJavaScript(evalCode)
+          console.log(`[smoke][eval] ${JSON.stringify(result)}`)
+        }
+        const tabCount = await wc.executeJavaScript(
+          `document.querySelectorAll('[data-tab]').length`
+        )
+        console.log(`[smoke] 标签数: ${tabCount}`)
+
+        // 基础现场截图先落盘：后面的 LSP / IME 步骤会改变编辑器状态，
+        // 这里保证 smoke.png 始终是“打开文件后的稳定画面”。
+        const layoutInfo = (await wc.executeJavaScript(`(() => {
+          const size = (el) => el ? {
+            w: Math.round(el.getBoundingClientRect().width),
+            h: Math.round(el.getBoundingClientRect().height),
+            display: getComputedStyle(el).display
+          } : null
+          return {
+            window: window.innerWidth,
+            host: size(document.querySelector('.editor-host')),
+            surface: size(document.querySelector('.editor-surface')),
+            monaco: size(document.querySelector('.monaco-editor')),
+            minimap: size(document.querySelector('.minimap'))
+          }
+        })()`)) as { monaco?: { w: number } | null }
+        console.log(`[smoke] layout: ${JSON.stringify(layoutInfo)}`)
+        if (!layoutInfo.monaco || layoutInfo.monaco.w <= 0) {
+          rendererError ??= '编辑器没有拿到有效宽度'
+        }
+        await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke.png'))
+        console.log('[smoke] captured out/smoke.png')
+
+        // 导航拦截：窗口内跳到外站必须被拦下；题面里的链接必须走系统浏览器。
+        // 这两条守的是同一条攻击链：窗口一旦跳到外站，preload 暴露的 window.api 就归了对方。
+        {
+          console.log('[smoke] step: 导航拦截')
+          const pageBefore = win.webContents.getURL()
+          // 1) 普通链接（没有 target）：点击就是「当前窗口内跳转」，必须被拦住
+          await wc.executeJavaScript(`(() => {
+            const a = document.createElement('a')
+            a.href = 'https://example.invalid/algo-nav-probe'
+            a.textContent = 'probe'
+            document.body.appendChild(a)
+            a.click()
+            a.remove()
+            return true
+          })()`)
+          await sleep(600)
+          const stayed = win.webContents.getURL() === pageBefore
+          console.log(`[smoke] 窗口内跳转被拦截: ${stayed}`)
+          if (!stayed) rendererError ??= '窗口内跳转到外站没有被拦住'
+
+          // 2) 题面里的链接：渲染出来必须带 target="_blank"，点击后交给系统浏览器
+          const linkHtml = (await wc.executeJavaScript(
+            `window.__algoRenderMarkdown ? window.__algoRenderMarkdown('[probe](https://example.invalid/algo-link-probe)') : ''`
+          )) as string
+          const newTab = /target="_blank"/.test(linkHtml)
+          console.log(`[smoke] 题面链接带 target=_blank: ${newTab}（${linkHtml.slice(0, 100)}）`)
+          if (!newTab) rendererError ??= '题面链接没有带 target=_blank'
+          externalOpenedForTest.length = 0
+          await wc.executeJavaScript(`(() => {
+            const wrap = document.createElement('div')
+            wrap.innerHTML = ${JSON.stringify(linkHtml)}
+            document.body.appendChild(wrap)
+            wrap.querySelector('a').click()
+            wrap.remove()
+            return true
+          })()`)
+          for (let i = 0; i < 10 && externalOpenedForTest.length === 0; i++) await sleep(150)
+          console.log(`[smoke] 交给系统浏览器的链接: ${JSON.stringify(externalOpenedForTest)}`)
+          if (!externalOpenedForTest.includes('https://example.invalid/algo-link-probe')) {
+            rendererError ??= '题面链接没有交给系统浏览器'
+          }
+          if (win.webContents.getURL() !== pageBefore) rendererError ??= '点击题面链接后窗口跳走了'
+        }
+
+        // 外观：主题面板、主题/强调色切换、分栏条键盘调整
+        if (env('ALGO_SMOKE_UI') === '1') {
+          console.log('[smoke] step: 外观面板')
+          const openedTheme = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="theme-badge"]'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+          const themeInfo = (await wc.executeJavaScript(`(() => ({
+            panel: Boolean(document.querySelector('[data-testid="theme-panel"]')),
+            cards: document.querySelectorAll('.theme-card').length,
+            theme: document.documentElement.dataset.theme
+          }))()`)) as { panel: boolean; cards: number; theme: string }
+          console.log(`[smoke] 外观面板: ${JSON.stringify(themeInfo)}（入口 ${openedTheme}）`)
+          if (!themeInfo.panel || themeInfo.cards < 5) rendererError ??= '外观面板或主题卡片没有渲染'
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-dawn"]')?.click()`
+          )
+          await sleep(500)
+          const dawnTheme = (await wc.executeJavaScript(
+            `document.documentElement.dataset.theme`
+          )) as string
+          console.log(`[smoke] 切到亮色主题: ${dawnTheme}`)
+          if (dawnTheme !== 'dawn') rendererError ??= '主题切换没有落到 documentElement'
+
+          const dawnAccent = (await wc.executeJavaScript(
+            `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`
+          )) as string
+          const monacoBg = (await wc.executeJavaScript(
+            `getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor`
+          )) as string
+          console.log(`[smoke] 亮色主题强调色: ${dawnAccent}，Monaco 底色: ${monacoBg}`)
+          if (monacoBg !== 'rgb(246, 247, 249)') {
+            rendererError ??= `Monaco 没有跟随亮色主题（${monacoBg}）`
+          }
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-theme.png'))
+          console.log('[smoke] captured out/smoke-theme.png')
+
+          const customAccent = (await wc.executeJavaScript(`(() => {
+            const dot = document.querySelectorAll('.accent-dot')[2]
+            if (!dot) return ''
+            dot.click()
+            return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+          })()`)) as string
+          console.log(`[smoke] 自定义强调色: ${customAccent}`)
+          if (!/^#/.test(customAccent)) rendererError ??= '强调色没有写入 CSS 变量'
+
+          // 回到默认主题并关闭面板，避免影响后续截图
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-midnight"]')?.click()`
+          )
+          await wc.executeJavaScript(
+            `document.querySelector('.accent-auto')?.click()`
+          )
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-reset-layout"]')?.click()`
+          )
+          await sleep(300)
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="theme-panel"] .sync-head .ghost-btn')?.click()`
+          )
+
+          // 侧栏分栏条：指针拖动和键盘都应改变宽度，双击复位
+          const sidebarBefore = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('[data-testid="splitter-sidebar"]')
+            if (!el) return false
+            el.dispatchEvent(new PointerEvent('pointerdown', {
+              bubbles: true, button: 0, pointerId: 1, clientX: 271, clientY: 300
+            }))
+            el.dispatchEvent(new PointerEvent('pointermove', {
+              bubbles: true, pointerId: 1, clientX: 340, clientY: 300
+            }))
+            return true
+          })()`)
+          await sleep(350)
+          const sidebarAfter = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏指针拖动: ${sidebarBefore} -> ${sidebarAfter}`)
+          if (sidebarAfter <= sidebarBefore) rendererError ??= '侧栏分栏条没有响应指针拖动'
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 340, clientY: 300 }))`
+          )
+          await sleep(200)
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`
+          )
+          await sleep(250)
+          const sidebarKeyboard = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏键盘: ${sidebarAfter} -> ${sidebarKeyboard}`)
+          if (sidebarKeyboard <= sidebarAfter) rendererError ??= '侧栏分栏条没有响应键盘'
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="splitter-sidebar"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`
+          )
+          await sleep(250)
+          const sidebarReset = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width ?? 0`
+          )) as number
+          console.log(`[smoke] 侧栏复位: ${sidebarReset}`)
+          if (Math.abs(sidebarReset - 268) > 1) rendererError ??= '双击分栏条没有恢复默认宽度'
+        }
+
+        // 语言服务：假服务器走真实 IPC 和 Monaco 提供器，验证补全 / 悬停 / 跳转 / 状态面板
+        if (env('ALGO_SMOKE_LSP') === '1') {
+          const file = await ensureFile('completion.cpp')
+          type SmokeStatus = { language: string; state: string; message: string; command?: string | null }
+          let statuses: SmokeStatus[] = []
+          for (let i = 0; i < 50; i++) {
+            statuses = (await wc.executeJavaScript('window.api.lspStatus()')) as SmokeStatus[]
+            if (statuses.some((s) => s.language === 'cpp' && s.state === 'ready')) break
+            await sleep(200)
+          }
+          console.log(`[smoke] LSP 状态: ${JSON.stringify(statuses)}`)
+          if (!statuses.some((s) => s.language === 'cpp' && s.state === 'ready')) {
+            rendererError ??= 'LSP 未就绪'
+          }
+
+          const content = (await wc.executeJavaScript('window.__algoEditorText ?? ""')) as string
+          if (!file || !content) {
+            rendererError ??= 'LSP 目标文件没有打开'
+          } else {
+            const req = { file, content, line: 5, column: 9 }
+            const items = (await wc.executeJavaScript(
+              `window.api.lspComplete(${JSON.stringify(req)})`
+            )) as Array<{ label?: string }>
+            const labels = items.map((item) => String(item.label ?? ''))
+            console.log(`[smoke] LSP 补全: ${labels.join(', ')}`)
+            if (!labels.some((label) => label.includes('push_back'))) {
+              rendererError ??= 'LSP 补全没有 push_back'
+            }
+
+            const hover = (await wc.executeJavaScript(
+              `window.api.lspHover(${JSON.stringify({ ...req, line: 4, column: 17 })})`
+            )) as { contents?: string } | null
+            console.log(`[smoke] LSP 悬停: ${hover?.contents ? 'ok' : '空'}`)
+            if (!hover?.contents) rendererError ??= 'LSP 悬停为空'
+
+            const defs = (await wc.executeJavaScript(
+              `window.api.lspDefinition(${JSON.stringify({ ...req, line: 5, column: 5 })})`
+            )) as Array<{ file?: string; line?: number; column?: number }>
+            console.log(`[smoke] LSP 跳转: ${JSON.stringify(defs)}`)
+            if (defs.length === 0) rendererError ??= 'LSP 定义跳转为空'
+
+            // F12 走自定义跳转（会真的打开目标文件）；真实 clangd 的目标可能在同一文件，
+            // 只在假服务器（固定返回 other.cpp）时断言标签切换。
+            if (env('ALGO_LSP_FAKE_SERVER')) {
+              await wc.executeJavaScript(
+                `window.__algoSetCursor?.(5, 5); document.querySelector('.monaco-editor textarea')?.focus(); true`
+              )
+              await sleep(150)
+              await wc.executeJavaScript(`(() => {
+                const ta = document.querySelector('.monaco-editor textarea')
+                ta?.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: 'F12', code: 'F12', keyCode: 123, which: 123, bubbles: true, cancelable: true
+                }))
+                return true
+              })()`)
+              let jumped = ''
+              for (let i = 0; i < 20; i++) {
+                await sleep(150)
+                jumped = (await wc.executeJavaScript(
+                  `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? ''`
+                )) as string
+                if (jumped.toLowerCase().endsWith('other.cpp')) break
+              }
+              console.log(`[smoke] LSP F12 跳转: ${jumped}`)
+              if (!jumped.toLowerCase().endsWith('other.cpp')) {
+                rendererError ??= 'F12 没有跳到定义文件'
+              }
+            }
+          }
+
+          await wc.executeJavaScript(`document.querySelector('[data-testid="lsp-badge"]')?.click()`)
+          await sleep(600)
+          const panel = await wc.executeJavaScript(`Boolean(document.querySelector('.lsp-panel'))`)
+          console.log(`[smoke] LSP 面板: ${panel}`)
+          if (!panel) rendererError ??= 'LSP 面板没有渲染'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-lsp.png'))
+          console.log('[smoke] captured out/smoke-lsp.png')
+          await wc.executeJavaScript(
+            `document.querySelector('.lsp-panel .sync-head .ghost-btn')?.click()`
+          )
+          await sleep(300)
+        }
+
+        // 中文输入法：用 CDP 注入组合输入并提交，验证 Monaco 的文本提交与光标
+        // 再开一次命令面板，验证它不只是写在代码里
+        if (env('ALGO_SMOKE_PALETTE') === '1') {
+          await wc.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', ctrlKey: true, shiftKey: true, cancelable: true, bubbles: true }))`
+          )
+          await new Promise((r) => setTimeout(r, 600))
+          const opened = await wc.executeJavaScript(
+            `Boolean(document.querySelector('.palette-input'))`
+          )
+          console.log(`[smoke] 命令面板打开: ${opened}`)
+          if (!opened) rendererError ??= '命令面板未打开'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-palette.png'))
+          console.log('[smoke] captured out/smoke-palette.png')
+          // 关掉面板，否则后面的截图全是它盖在上面
+          await wc.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
+          )
+          await new Promise((r) => setTimeout(r, 300))
+        }
+
+        // 题库面板：搜索 -> 打开题面 -> 创建文件（fixture 模式，不联网）
+        if (env('ALGO_SMOKE_OJ') === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          console.log('[smoke] step: 切到题库')
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '题库'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+
+          await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('[data-testid="oj-keyword"]')
+            if (!el) return false
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+            setter.call(el, '两数')
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            return true
+          })()`)
+          await sleep(200)
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.oj-search .ghost-btn')][0]; if (!b) return false; b.click(); return true })()`
+          )
+
+          let rows = 0
+          for (let i = 0; i < 25 && rows === 0; i++) {
+            await sleep(200)
+            rows = (await wc.executeJavaScript(
+              `document.querySelectorAll('.oj-row').length`
+            )) as number
+          }
+          console.log(`[smoke] 题库结果: ${rows}`)
+          if (rows === 0) rendererError ??= '题库搜索没有结果'
+
+          await wc.executeJavaScript(`document.querySelector('.oj-row')?.click()`)
+          let hasDetail = false
+          for (let i = 0; i < 25 && !hasDetail; i++) {
+            await sleep(200)
+            hasDetail = (await wc.executeJavaScript(
+              `Boolean(document.querySelector('.oj-detail'))`
+            )) as boolean
+          }
+          console.log(`[smoke] 题面加载: ${hasDetail}`)
+          if (!hasDetail) rendererError ??= '题面没有加载出来'
+
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-oj.png'))
+          console.log('[smoke] captured out/smoke-oj.png')
+
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="oj-create"]')?.click()`
+          )
+          let created = ''
+          for (let i = 0; i < 40 && !created; i++) {
+            await sleep(250)
+            created = (await wc.executeJavaScript(
+              `document.querySelector('.oj-created')?.textContent ?? ''`
+            )) as string
+          }
+          console.log(`[smoke] 创建题解: ${created || '(无)'}`)
+          if (!created) rendererError ??= '创建题解文件失败'
+
+          // 再点一次「创建题解文件」是常有的事（上次建了目录、这次接着写）。
+          // 已经写好的题解不能被模板冲掉：先在 solution.cpp 里留个记号，再看它还在不在。
+          if (created) {
+            await sleep(600)
+            const solution = join(created.replace(/^已创建：/, '').trim(), 'solution.cpp')
+            const mine = '// probe-keep-my-solution\n'
+            await writeFile(solution, mine, 'utf8')
+            await wc.executeJavaScript(`document.querySelector('[data-testid="oj-create"]')?.click()`)
+            let again = ''
+            for (let i = 0; i < 40 && !again.startsWith('题解目录已存在'); i++) {
+              await sleep(250)
+              again = (await wc.executeJavaScript(
+                `document.querySelector('.oj-created')?.textContent ?? ''`
+              )) as string
+            }
+            console.log(`[smoke] 再次创建题解: ${again || '(无)'}`)
+            if (!again.startsWith('题解目录已存在')) {
+              rendererError ??= '再次点击「创建题解文件」没有被识别成「目录已存在」'
+            }
+            const kept = await readFile(solution, 'utf8')
+            if (kept !== mine) rendererError ??= '再次点击「创建题解文件」把已有的 solution.cpp 覆盖了'
+          }
+        }
+
+        if (env('ALGO_SMOKE_RUN') === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          // 题库那一步把侧栏切走了，跑之前先切回文件树
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '文件'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+
+          // 先切到 answer.py（Python 程序，不用编译，跑的路径最短）。
+          // 顺序很重要：如果先点运行，跑的会是 C++ 那个文件，bits/stdc++.h 编译要好几秒，
+          // 期间按钮一直是「运行中…」，后续点击全被吞掉。
+          const switched = await wc.executeJavaScript(`(() => {
+            const el = [...document.querySelectorAll('[data-type="file"]')]
+              .find((e) => (e.getAttribute('data-path') || '').endsWith('answer.py'))
+            if (!el) return false
+            el.click()
+            return true
+          })()`)
+          console.log(`[smoke] 切到 answer.py: ${switched}`)
+          await new Promise((r) => setTimeout(r, 800))
+          const activeTab = await wc.executeJavaScript(
+            `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? '(无)'`
+          )
+          console.log(`[smoke] 当前标签: ${activeTab}`)
+
+          console.log('[smoke] step: 打开运行面板')
+          const openedPanel = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="run-inline"]'); if (!b) return false; b.click(); return true })()`
+          )
+          console.log(`[smoke] 运行按钮: ${openedPanel}`)
+
+          // 等第一次空跑结束（按钮从「运行中…」恢复），否则下一次点击会被 disabled 吞掉
+          let idle = false
+          for (let i = 0; i < 40 && !idle; i++) {
+            await new Promise((r) => setTimeout(r, 250))
+            idle = (await wc.executeJavaScript(
+              `(() => { const b = document.querySelector('[data-testid="run-button"]'); return b ? !b.disabled : false })()`
+            )) as boolean
+          }
+          console.log(`[smoke] 空跑结束: ${idle}`)
+
+          const filled = await wc.executeJavaScript(`(() => {
+            const setValue = (el, v) => {
+              const proto = HTMLTextAreaElement.prototype
+              Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v)
+              el.dispatchEvent(new Event('input', { bubbles: true }))
+            }
+            const stdin = document.querySelector('[data-testid="run-stdin"]')
+            const expected = document.querySelector('[data-testid="run-expected"]')
+            if (!stdin || !expected) return false
+            setValue(stdin, '1 2')
+            setValue(expected, '3')
+            return true
+          })()`)
+          console.log(`[smoke] 填写样例: ${filled}`)
+          await new Promise((r) => setTimeout(r, 300))
+
+          console.log('[smoke] step: 点击运行')
+          const beforeRun = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="run-button"]'); return b ? { disabled: b.disabled, label: b.textContent } : null })()`
+          )
+          console.log(`[smoke] 运钮状态: ${JSON.stringify(beforeRun)}`)
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="run-button"]')?.click()`
+          )
+
+          let verdict = ''
+          for (let i = 0; i < 40; i++) {
+            await new Promise((r) => setTimeout(r, 300))
+            const next = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="run-status"]')?.textContent ?? ''`
+            )) as string
+            if (next) verdict = next
+            if (verdict.includes('AC')) break
+          }
+          console.log(`[smoke] 运行判决: ${verdict || '(无)'}`)
+          if (!verdict.includes('AC')) rendererError ??= `样例运行未通过: ${verdict || '没有结果'}`
+
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-run.png'))
+          console.log('[smoke] captured out/smoke-run.png')
+
+          if (env('ALGO_SMOKE_UI') === '1') {
+            const runBefore = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            await wc.executeJavaScript(
+              `document.querySelector('[data-testid="splitter-run"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`
+            )
+            await sleep(250)
+            const runAfter = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            console.log(`[smoke] 运行面板高度: ${runBefore} -> ${runAfter}`)
+            if (runAfter <= runBefore) rendererError ??= '运行面板分栏条没有响应键盘'
+            await wc.executeJavaScript(
+              `document.querySelector('[data-testid="splitter-run"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`
+            )
+            await sleep(250)
+            const runReset = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="runpanel"]')?.getBoundingClientRect().height ?? 0`
+            )) as number
+            console.log(`[smoke] 运行面板复位: ${runReset}`)
+            if (Math.abs(runReset - 248) > 1) rendererError ??= '双击运行面板分栏条没有恢复默认高度'
+          }
+        }
+        // 同步设置面板：只需要能打开并渲染（真推送由 live.test.ts 覆盖）
+        if (env('ALGO_SMOKE_SYNC') === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          const opened = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="sync-badge"]'); if (!b) return false; b.click(); return true })()`
+          )
+          console.log(`[smoke] 同步面板打开: ${opened}`)
+          await sleep(500)
+          const hasPanel = await wc.executeJavaScript(
+            `Boolean(document.querySelector('.sync-panel'))`
+          )
+          console.log(`[smoke] 同步面板渲染: ${hasPanel}`)
+          if (!hasPanel) rendererError ??= '同步设置面板没渲染出来'
+          await wc.executeJavaScript(
+            `document.querySelector('.sync-panel .sync-head .ghost-btn')?.click()`
+          )
+          await sleep(300)
+          // 这里不再截图：弹层打开后 CDP screenshot 偶发挂住，
+          // 面板本身已由 DOM 断言覆盖，真推送由 live.test.ts 覆盖。
+        }
+        if (env('ALGO_SMOKE_IME') === '1') {
+          await ensureFile('main.cpp')
+          await sleep(400)
+          await wc.executeJavaScript(
+            `window.__algoSetCursor?.(1, 1); document.querySelector('.monaco-editor textarea')?.focus(); true`
+          )
+          await sleep(200)
+
+          const before = (await wc.executeJavaScript(
+            '({ text: window.__algoEditorText ?? "", cursor: window.__algoCursor })'
+          )) as { text: string; cursor: unknown }
+
+          // 用真实的 compositionstart/update/end 事件序列模拟输入法提交。
+          // 这里验证的是编辑器对组合输入的处理，候选框位置属于系统输入法，仍需人工看一眼。
+          const injected = (await wc.executeJavaScript(`(() => {
+            const ta = document.querySelector('.monaco-editor textarea')
+            if (!ta) return { ok: false, reason: '没有找到编辑器输入区' }
+            ta.focus()
+            const fire = (type, data) => {
+              ta.dispatchEvent(new CompositionEvent(type, { bubbles: true, cancelable: true, data }))
+            }
+            fire('compositionstart', '')
+            fire('compositionupdate', 'liang shu zhi he')
+            fire('compositionupdate', '两数之和')
+            fire('compositionend', '两数之和')
+            return { ok: true }
+          })()`)) as { ok: boolean; reason?: string }
+          console.log(`[smoke] IME 事件注入: ${JSON.stringify(injected)}`)
+          if (!injected.ok) rendererError ??= `IME 注入失败: ${injected.reason ?? '未知原因'}`
+          await sleep(400)
+
+          const after = (await wc.executeJavaScript(
+            '({ text: window.__algoEditorText ?? "", cursor: window.__algoCursor })'
+          )) as { text: string; cursor: unknown }
+          console.log(
+            `[smoke] IME 输入后: ${JSON.stringify(after.text.slice(0, 24))} cursor=${JSON.stringify(after.cursor)}`
+          )
+          if (before.text === after.text) rendererError ??= 'IME 输入没有改变内容'
+          if (!after.text.includes('两数之和')) rendererError ??= 'IME 提交后编辑器里没有中文'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-ime.png'))
+          console.log('[smoke] captured out/smoke-ime.png')
+        }
+
+      })()
+        .catch((err) => {
+          rendererError ??= `冒烟异常: ${String(err)}`
+        })
+        .finally(() => {
+          clearTimeout(watchdog)
+          if (rendererError) {
+            console.error(`[smoke] FAILED: ${rendererError}`)
+            finish(1)
+          } else {
+            console.log('[smoke] PASSED')
+            finish(0)
+          }
+        })
+    }, 2500)
+  })
+}

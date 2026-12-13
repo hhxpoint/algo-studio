@@ -1,0 +1,16 @@
+# 仓库里统一用 LF。没有这份文件时，Windows 上不同编辑器会各写各的，
+# .gitignore 就出现过「前 30 行 LF、最后一行 CRLF」的混合换行。
+# 检出时也保持 LF，不再由 core.autocrlf 决定。
+* text=auto eol=lf
+
+# 由机器人每周重新生成的图表：原样保存，不做换行符转换，避免产生整文件的空白 diff
+assets/project-composition.svg -text
+
+# 题库接口的真实响应，按字节保存；测试依赖原始内容，不能被自动修整
+src/main/core/oj/__fixtures__/** -text
+
+# 二进制资源
+*.png binary
+*.ico binary
+*.exe binary
+*.blockmap binary

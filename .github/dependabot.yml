@@ -1,0 +1,32 @@
+# 依赖更新由 Dependabot 每周提 PR；合并前照样要过 CI（类型检查 + 单测 + 构建）。
+# 想暂时关掉：把下面的 schedule 改成 interval: monthly，或直接删除本文件。
+version: 2
+
+updates:
+  # npm 依赖：运行时依赖逐个提 PR，开发依赖合并成一个，避免一次涌进来十几个 PR
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      dev-dependencies:
+        dependency-type: development
+    ignore:
+      # Electron 大版本会牵动 Monaco 的收窄导入、electron-vite 与 electron-builder 的兼容性，
+      # 必须人工评估并跑完整冒烟，不交给机器人自动升。
+      - dependency-name: electron
+        update-types: ['version-update:semver-major']
+
+  # GitHub Actions：只升小版本，始终钉在当前主版本上
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
