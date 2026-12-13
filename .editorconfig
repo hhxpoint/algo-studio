@@ -1,0 +1,28 @@
+# 编辑器与 IDE 的统一约定：https://editorconfig.org
+# 换行符的最终裁决在 .gitattributes，这里负责让编辑器保存时就写出正确的格式。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Markdown 里的行尾两个空格表示换行（生成的题解 README 就用了这个写法），不要清掉
+[*.md]
+trim_trailing_whitespace = false
+
+# 题库接口的真实响应按字节保存，编辑器不做任何自动修整
+[src/main/core/oj/__fixtures__/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.json]
+indent_size = 2
