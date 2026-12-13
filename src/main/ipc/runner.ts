@@ -1,9 +1,10 @@
-import { app, ipcMain } from 'electron'
+import { app } from 'electron'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { detectToolchains, type LangId } from '../core/toolchain'
 import { runOnce, type RunResult } from '../core/runner'
-import { isInsideWorkspace } from './workspace'
+import { handle } from './guard'
+import { assertInsideWorkspace } from './workspace'
 
 const LANGS = new Set<LangId>(['cpp', 'python', 'java', 'rust'])
 /** 样例输入的上限：判题用例不该有 8MB 以上的输入，超了多半是贴错了 */
@@ -52,11 +53,11 @@ function validateRunRequest(req: RunRequest): RunRequest {
 }
 
 export function registerRunnerIpc(): void {
-  ipcMain.handle('runner:toolchains', () => detectToolchains())
+  handle('runner:toolchains', () => detectToolchains())
 
-  ipcMain.handle('runner:run', async (_event, raw: RunRequest): Promise<RunResult> => {
+  handle('runner:run', async (_event, raw: RunRequest): Promise<RunResult> => {
     const req = validateRunRequest(raw)
-    if (!isInsideWorkspace(req.file)) throw new Error('文件不在已打开的工作区内')
+    await assertInsideWorkspace(req.file)
     if (!LANGS.has(req.lang as LangId)) throw new Error(`不支持的语言: ${req.lang}`)
     if (running) throw new Error('上一次运行还没结束')
 

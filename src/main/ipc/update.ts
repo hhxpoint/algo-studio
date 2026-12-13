@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import type { UpdateStatus } from '../../shared/update'
 import { createElectronUpdater } from '../core/update/electron-updater'
 import { UpdateService } from '../core/update/service'
+import { handle } from './guard'
 
 let service: UpdateService | null = null
 
@@ -29,10 +30,10 @@ export function registerUpdateIpc(): void {
     onStatus: broadcast
   })
 
-  ipcMain.handle('update:status', () => service?.getStatus() ?? null)
-  ipcMain.handle('update:check', () => service?.check() ?? null)
-  ipcMain.handle('update:download', () => service?.download() ?? null)
-  ipcMain.handle('update:install', () => service?.install() ?? null)
+  handle('update:status', () => service?.getStatus() ?? null)
+  handle('update:check', () => service?.check() ?? null)
+  handle('update:download', () => service?.download() ?? null)
+  handle('update:install', () => service?.install() ?? null)
 
   // 只在正式安装包里自动检查；开发/冒烟环境不主动打 GitHub
   if (app.isPackaged && !disabled) {

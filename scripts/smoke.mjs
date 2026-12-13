@@ -85,7 +85,16 @@ const child = spawn(
   { cwd: root, stdio: 'inherit', env }
 )
 
+// 外部看门狗：应用内那个 120s 看门狗要等渲染进程加载完才会启动。如果窗口根本没起来、
+// 或者测试开关没生效，没有这一行脚本就会永远挂着。
+const watchdog = setTimeout(() => {
+  console.error('[smoke] 外部看门狗：150s 未结束，强制结束')
+  child.kill()
+  process.exit(2)
+}, 150_000)
+
 child.on('exit', (code) => {
+  clearTimeout(watchdog)
   if (code === 0 && existsSync(shot)) {
     console.log(`[smoke] PASS，截图：${shot}`)
     process.exit(0)

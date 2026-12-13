@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import type { IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import { LspManager } from '../core/lsp/manager'
 import { readLspSettings, writeLspSettings } from '../core/lsp/settings'
 import type { LspLanguage, LspRequest, LspSettings, LspSyncRequest } from '../../shared/lsp'
-import { getWorkspaceRoot, isInsideWorkspace } from './workspace'
+import { handle } from './guard'
+import { assertInsideWorkspace, getWorkspaceRoot } from './workspace'
 
 const MAX_CONTENT_BYTES = 6 * 1024 * 1024
 const LANGUAGES = new Set<LspLanguage>(['cpp', 'python'])
@@ -29,10 +29,9 @@ function ensureManager(): LspManager {
   return manager
 }
 
-function validateFile(file: unknown): string {
+async function validateFile(file: unknown): Promise<string> {
   if (typeof file !== 'string' || !file) throw new Error('缺少文件路径')
-  if (!isInsideWorkspace(file)) throw new Error('文件不在已打开的工作区内')
-  return file
+  return assertInsideWorkspace(file)
 }
 
 function validateContent(content: unknown): string {
@@ -59,69 +58,85 @@ function validateLanguage(language: unknown): LspLanguage | undefined {
   return language as LspLanguage
 }
 
+/** 语言服务路径只接受字符串：写成别的类型，后面 .trim() 会直接把 IPC 炸掉 */
+function validateSettingsPatch(patch: unknown): Partial<LspSettings> {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('语言服务设置格式不对')
+  }
+  const source = patch as Record<string, unknown>
+  const next: Partial<LspSettings> = {}
+  for (const key of ['clangdPath', 'pyrightPath'] as const) {
+    if (source[key] === undefined) continue
+    if (typeof source[key] !== 'string') throw new Error(`语言服务路径格式不对: ${key}`)
+    next[key] = (source[key] as string).slice(0, 1000)
+  }
+  return next
+}
+
 export function registerLspIpc(): void {
   const lsp = ensureManager()
 
-  ipcMain.handle('lsp:status', (_event, force?: unknown) => {
+  handle('lsp:status', (_event, force?: unknown) => {
     return lsp.refreshStatus(Boolean(force))
   })
 
-  ipcMain.handle('lsp:sync', (_event, req: LspSyncRequest) => {
+  handle('lsp:sync', async (_event, req: LspSyncRequest) => {
     if (!req) throw new Error('缺少同步请求')
-    const file = validateFile(req.file)
+    const file = await validateFile(req.file)
     const content = validateContent(req.content)
     return lsp.syncDocument({ file, content })
   })
 
-  ipcMain.handle('lsp:complete', (_event, req: LspRequest) => {
+  handle('lsp:complete', async (_event, req: LspRequest) => {
     if (!req) throw new Error('缺少补全请求')
-    const file = validateFile(req.file)
+    const file = await validateFile(req.file)
     const content = validateContent(req.content)
     const position = validatePosition(req.line, req.column)
     return lsp.completion({ file, content, ...position })
   })
 
-  ipcMain.handle('lsp:hover', (_event, req: LspRequest) => {
+  handle('lsp:hover', async (_event, req: LspRequest) => {
     if (!req) throw new Error('缺少悬停请求')
-    const file = validateFile(req.file)
+    const file = await validateFile(req.file)
     const content = validateContent(req.content)
     const position = validatePosition(req.line, req.column)
     return lsp.hover({ file, content, ...position })
   })
 
-  ipcMain.handle('lsp:definition', (_event, req: LspRequest) => {
+  handle('lsp:definition', async (_event, req: LspRequest) => {
     if (!req) throw new Error('缺少跳转请求')
-    const file = validateFile(req.file)
+    const file = await validateFile(req.file)
     const content = validateContent(req.content)
     const position = validatePosition(req.line, req.column)
     return lsp.definition({ file, content, ...position })
   })
 
-  ipcMain.handle('lsp:settings', () => readLspSettings(app.getPath('userData')))
+  handle('lsp:settings', () => readLspSettings(app.getPath('userData')))
 
-  ipcMain.handle('lsp:save', async (_event, patch: Partial<LspSettings>) => {
-    const next = await writeLspSettings(app.getPath('userData'), patch ?? {})
+  handle('lsp:save', async (_event, patch: unknown) => {
+    const next = await writeLspSettings(app.getPath('userData'), validateSettingsPatch(patch))
     await lsp.restart()
     await lsp.refreshStatus(true)
     return next
   })
 
-  ipcMain.handle('lsp:restart', async (_event, language?: unknown) => {
+  handle('lsp:restart', async (_event, language?: unknown) => {
     const target = validateLanguage(language)
     await lsp.restart(target)
     return lsp.refreshStatus(false)
   })
 
-  ipcMain.handle('lsp:pick', async (event: IpcMainInvokeEvent) => {
+  handle('lsp:pick', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    const result = await dialog.showOpenDialog(win!, {
+    const options = {
       title: '选择语言服务可执行文件',
-      properties: ['openFile'],
+      properties: ['openFile' as const],
       filters: [
         { name: '可执行文件', extensions: ['exe', 'cmd', 'bat'] },
         { name: '全部文件', extensions: ['*'] }
       ]
-    })
+    }
+    const result = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths[0]) return null
     return result.filePaths[0]
   })

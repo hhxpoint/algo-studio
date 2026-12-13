@@ -1,7 +1,10 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import * as path from 'node:path'
+import { readTextFile } from '../core/file-io'
+import { createWorkspaceBoundary } from '../core/workspace-path'
+import { handle } from './guard'
 
 const IGNORED = new Set([
   'node_modules',
@@ -28,30 +31,20 @@ export interface TreeNode {
   children?: TreeNode[]
 }
 
-let allowedRoot: string | null = null
+const boundary = createWorkspaceBoundary()
 
 /** 给题库等模块用：当前工作区根目录 */
 export function getWorkspaceRoot(): string | null {
-  return allowedRoot
+  return boundary.root()
 }
 
-/** 所有文件操作必须先过这一关：路径必须落在已授权工作区内 */
-function assertInside(target: string): string {
-  if (!allowedRoot) throw new Error('尚未打开工作区')
-  const abs = path.resolve(target)
-  const rel = path.relative(allowedRoot, abs)
-  if (rel === '') return abs
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`路径越界: ${target}`)
-  }
-  return abs
-}
-
-/** 给其它 IPC 模块复用的同一套边界判断 */
-export function isInsideWorkspace(target: string): boolean {
-  if (!allowedRoot) return false
-  const rel = path.relative(allowedRoot, path.resolve(target))
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+/**
+ * 给其它 IPC 模块复用的同一道关：读写某个路径之前必须调用。
+ * 先做词法判断，再把符号链接 / junction 解析成真实路径判断一次——
+ * 工作区里一个指向外面的 junction，词法上是在工作区内的。
+ */
+export function assertInsideWorkspace(target: string): Promise<string> {
+  return boundary.assertAllowed(target)
 }
 
 async function readTree(dir: string, depth: number, counter: { n: number }): Promise<TreeNode[]> {
@@ -74,6 +67,8 @@ async function readTree(dir: string, depth: number, counter: { n: number }): Pro
     const full = path.join(dir, entry.name)
     counter.n += 1
 
+    // 符号链接与 junction 既不算目录也不算文件，不会出现在树里：
+    // 它们指向的内容在工作区之外，本来也不该从这里打开
     if (entry.isDirectory()) {
       dirs.push({
         name: entry.name,
@@ -147,7 +142,7 @@ export function stopWorkspaceWatcher(): void {
 export async function openWorkspace(dir: string): Promise<{ root: string; name: string; tree: TreeNode[] }> {
   const root = path.resolve(dir)
   const generation = ++treeGeneration
-  allowedRoot = root
+  boundary.authorize(root)
   startWatcher(root)
   // 根目录在扫描前就已授权：窗口可以立刻启动，渲染进程的 getRoot 不会拿到 null
   const pending = readTree(root, 0, { n: 0 })
@@ -162,18 +157,17 @@ export async function openWorkspace(dir: string): Promise<{ root: string; name: 
 }
 
 export function registerWorkspaceIpc(): void {
-  ipcMain.handle('workspace:open', async (event) => {
+  handle('workspace:open', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    const result = await dialog.showOpenDialog(win!, {
-      title: '打开刷题目录',
-      properties: ['openDirectory']
-    })
+    const options = { title: '打开刷题目录', properties: ['openDirectory' as const] }
+    const result = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths[0]) return null
     return openWorkspace(result.filePaths[0])
   })
 
-  ipcMain.handle('workspace:tree', async () => {
-    if (!allowedRoot) return []
+  handle('workspace:tree', async () => {
+    const root = boundary.root()
+    if (!root) return []
     const generation = treeGeneration
     if (treePromise) {
       const pending = treePromise
@@ -184,25 +178,25 @@ export function registerWorkspaceIpc(): void {
       }
       return tree
     }
-    const tree = await readTree(allowedRoot, 0, { n: 0 })
+    const tree = await readTree(root, 0, { n: 0 })
     if (generation === treeGeneration) lastTree = tree
     return tree
   })
 
-  ipcMain.handle('workspace:read', async (_event, target: string) => {
-    const abs = assertInside(target)
-    const stat = await fs.stat(abs)
-    if (stat.size > MAX_FILE_BYTES) throw new Error('文件超过 8MB，暂不支持打开')
-    const content = await fs.readFile(abs, 'utf8')
+  handle('workspace:read', async (_event, target: string) => {
+    const abs = await boundary.assertAllowed(target)
+    // 二进制 / UTF-16 / 非 UTF-8 的文件会在这里被拒绝，而不是打开成乱码再在保存时写坏
+    const content = await readTextFile(abs, MAX_FILE_BYTES)
     return { path: abs, content }
   })
 
-  ipcMain.handle('workspace:write', async (_event, target: string, content: string) => {
-    const abs = assertInside(target)
+  handle('workspace:write', async (_event, target: string, content: string) => {
+    if (typeof content !== 'string') throw new Error('文件内容格式不对')
+    const abs = await boundary.assertAllowed(target)
     await fs.mkdir(path.dirname(abs), { recursive: true })
     await fs.writeFile(abs, content, 'utf8')
     return { path: abs, bytes: Buffer.byteLength(content, 'utf8') }
   })
 
-  ipcMain.handle('workspace:root', () => allowedRoot)
+  handle('workspace:root', () => boundary.root())
 }

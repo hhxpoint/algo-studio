@@ -1,6 +1,7 @@
-import { app, ipcMain } from 'electron'
+import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { handle } from './guard'
 
 /** 跨启动保留的最小现场：目录、打开的标签、活动标签、光标 */
 export interface SessionData {
@@ -43,8 +44,8 @@ async function writeSession(data: SessionData): Promise<void> {
 }
 
 export function registerSessionIpc(): void {
-  ipcMain.handle('session:load', () => readSession())
-  ipcMain.handle('session:save', (_event, data: SessionData) => {
+  handle('session:load', () => readSession())
+  handle('session:save', (_event, data: SessionData) => {
     if (!data || data.version !== 1) throw new Error('会话数据格式不对')
     const snapshot = data
     const next = writeQueue.then(() => writeSession(snapshot))

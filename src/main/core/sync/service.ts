@@ -2,6 +2,7 @@ import { app, BrowserWindow, safeStorage } from 'electron'
 import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getWorkspaceRoot } from '../../ipc/workspace'
+import { testEnv } from '../test-hooks'
 import { checkAccess, pushChanges, type GithubConfig } from './github'
 import { collectChanges, type FileState } from './files'
 
@@ -109,12 +110,13 @@ function maskToken(enc: string | null): boolean {
 export async function loadSettings(): Promise<void> {
   settings = await readJson<StoredSettings>(settingsPath(), DEFAULT_SETTINGS)
   state = await readJson<StoredState | null>(statePath(), null)
-  const env = process.env['ALGO_SYNC_TOKEN']
+  // 冒烟 / 联调用：token 来自环境变量，不落盘，只在本次运行内生效。
+  // 正式安装包里读不到这几个开关——否则一个环境变量就能让安装包拿指定的 token 去同步
+  const env = testEnv('ALGO_SYNC_TOKEN')
   if (env) {
-    // 冒烟/联调用：不落盘，只在本次运行内生效
     settings.tokenEnc = encryptToken(env)
-    settings.owner = process.env['ALGO_SYNC_OWNER'] ?? settings.owner
-    settings.repo = process.env['ALGO_SYNC_REPO'] ?? settings.repo
+    settings.owner = testEnv('ALGO_SYNC_OWNER') ?? settings.owner
+    settings.repo = testEnv('ALGO_SYNC_REPO') ?? settings.repo
     settings.enabled = true
   }
   refreshStatus()

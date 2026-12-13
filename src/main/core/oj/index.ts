@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import * as leetcode from './leetcode'
 import * as luogu from './luogu'
 import type { CreateProblemResult, OjId, ProblemBrief, ProblemDetail } from './types'
+import { testEnv } from '../test-hooks'
 
 export type { ProblemBrief, ProblemDetail, Sample, OjId, CreateProblemResult } from './types'
 
-/** 冒烟/离线演示用：把 fixture 目录顶上去，不发任何网络请求 */
+/** 冒烟/离线演示用：把 fixture 目录顶上去，不发任何网络请求。正式安装包里读不到这个开关 */
 function fixtureDir(): string | null {
-  return process.env['ALGO_OJ_FIXTURE'] ?? null
+  return testEnv('ALGO_OJ_FIXTURE') ?? null
 }
 
 const FIXTURE_LIST: ProblemBrief[] = [
