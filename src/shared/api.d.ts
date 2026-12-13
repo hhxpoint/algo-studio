@@ -102,7 +102,10 @@ export interface ProblemDetail extends ProblemBrief {
 
 export interface CreateProblemResult {
   dir: string
+  /** 这次真正写下去的文件 */
   files: string[]
+  /** 已经存在、因此没有动的文件（不覆盖已有题解） */
+  skipped: string[]
 }
 
 export interface SyncSettings {

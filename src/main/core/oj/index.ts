@@ -81,6 +81,20 @@ function withCppPrelude(code: string): string {
   return `#include <bits/stdc++.h>\nusing namespace std;\n\n${code.trim()}\n`
 }
 
+/**
+ * 只在文件不存在时写入。用独占创建标志（wx），由文件系统保证不会盖掉已有内容；
+ * 不用「先 existsSync 再 writeFile」，那两步之间文件是可能被别人创建出来的。
+ */
+async function writeIfAbsent(file: string, content: string): Promise<boolean> {
+  try {
+    await fs.writeFile(file, content, { encoding: 'utf8', flag: 'wx' })
+    return true
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw err
+  }
+}
+
 export async function createProblemFiles(
   root: string,
   oj: OjId,
@@ -90,23 +104,23 @@ export async function createProblemFiles(
   const dir = join(root, oj, folder)
   await fs.mkdir(dir, { recursive: true })
 
+  // 用户数据只增不毁：这道题的目录已经存在时，里面每一个文件都保持原样，只补上缺的
   const files: string[] = []
-  const readme = join(dir, 'README.md')
-  await fs.writeFile(readme, renderReadme(detail, oj), 'utf8')
-  files.push(readme)
+  const skipped: string[] = []
+  const write = async (file: string, content: string): Promise<void> => {
+    if (await writeIfAbsent(file, content)) files.push(file)
+    else skipped.push(file)
+  }
+
+  await write(join(dir, 'README.md'), renderReadme(detail, oj))
 
   const cpp = withCppPrelude(detail.codeTemplates['cpp'] ?? defaultTemplate(oj, 'cpp'))
-  const cppPath = join(dir, 'solution.cpp')
-  await fs.writeFile(cppPath, cpp, 'utf8')
-  files.push(cppPath)
+  await write(join(dir, 'solution.cpp'), cpp)
 
-  const pyPath = join(dir, 'solution.py')
-  await fs.writeFile(pyPath, detail.codeTemplates['python3'] ?? defaultTemplate(oj, 'python'), 'utf8')
-  files.push(pyPath)
+  await write(join(dir, 'solution.py'), detail.codeTemplates['python3'] ?? defaultTemplate(oj, 'python'))
 
-  const metaPath = join(dir, 'meta.json')
-  await fs.writeFile(
-    metaPath,
+  await write(
+    join(dir, 'meta.json'),
     JSON.stringify(
       {
         oj,
@@ -120,10 +134,8 @@ export async function createProblemFiles(
       },
       null,
       2
-    ),
-    'utf8'
+    )
   )
-  files.push(metaPath)
 
-  return { dir, files }
+  return { dir, files, skipped }
 }
