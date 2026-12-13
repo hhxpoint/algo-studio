@@ -1,10 +1,14 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useOj } from '../state/ojStore'
 import { useRun } from '../state/runStore'
 import { renderMarkdown } from '../utils/markdown'
 import type { OjId } from '../../../shared/api'
 
-const OJ_LABEL: Record<OjId, string> = { leetcode: '力扣', luogu: '洛谷' }
+/** 内置题库排在最前：它不联网，打开就能用 */
+const OJ_ORDER: OjId[] = ['library', 'leetcode', 'luogu']
+const OJ_LABEL: Record<OjId, string> = { library: '内置题库', leetcode: '力扣', luogu: '洛谷' }
+/** 在线平台要发请求到外站，先说明一声 */
+const OJ_HINT: Partial<Record<OjId, string>> = { leetcode: '需要联网', luogu: '需要联网' }
 
 export default function ProblemPanel() {
   const oj = useOj((s) => s.oj)
@@ -23,7 +27,15 @@ export default function ProblemPanel() {
   const back = useOj((s) => s.back)
   const create = useOj((s) => s.create)
 
+  // 默认就是内置题库：面板第一次出现时把题目列出来，不用用户先搜一次
+  useEffect(() => {
+    const { oj, results, loading, detail, search } = useOj.getState()
+    if (oj === 'library' && results.length === 0 && !loading && !detail) void search()
+  }, [])
+
   const html = useMemo(() => (detail ? renderMarkdown(detail.content) : ''), [detail])
+
+  const isLibrary = oj === 'library'
 
   // 这道题的目录建过一次之后，按钮的实际作用就是「打开已有的题解」：主进程不会覆盖任何已有文件
   const createLabel = creating ? '创建中…' : created ? '打开题解文件' : '创建题解文件'
@@ -49,10 +61,11 @@ export default function ProblemPanel() {
     <div className="oj" data-testid="problem-panel">
       <div className="oj-toolbar">
         <div className="oj-switch">
-          {(['leetcode', 'luogu'] as OjId[]).map((id) => (
+          {OJ_ORDER.map((id) => (
             <button
               key={id}
               className={`oj-tab${oj === id ? ' is-active' : ''}`}
+              title={OJ_HINT[id]}
               onClick={() => setOj(id)}
             >
               {OJ_LABEL[id]}
@@ -62,7 +75,7 @@ export default function ProblemPanel() {
         <div className="oj-search">
           <input
             value={keyword}
-            placeholder={oj === 'luogu' ? '题号，如 P1001' : '题名或关键词'}
+            placeholder={isLibrary ? '题名、题号或标签' : oj === 'luogu' ? '题号，如 P1001' : '题名或关键词'}
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void search()
@@ -87,6 +100,11 @@ export default function ProblemPanel() {
               {detail.id}. {detail.title}
             </span>
             <span className="oj-badge">{detail.difficulty}</span>
+            {detail.tags?.map((tag) => (
+              <span className="oj-badge" key={tag}>
+                {tag}
+              </span>
+            ))}
           </div>
 
           <div className="oj-actions">
@@ -129,7 +147,15 @@ export default function ProblemPanel() {
           {detailLoading && <div className="oj-empty">正在拉题面…</div>}
           {!detailLoading && results.length === 0 && (
             <div className="oj-empty">
-              {loading ? '搜索中…' : '输入关键词搜题（洛谷请直接填题号）'}
+              {loading
+                ? '搜索中…'
+                : isLibrary
+                  ? keyword.trim()
+                    ? `没有匹配「${keyword.trim()}」的题目`
+                    : '题库里还没有题目'
+                  : oj === 'luogu'
+                    ? '输入关键词搜题（洛谷请直接填题号）'
+                    : '输入关键词搜题'}
             </div>
           )}
           {results.map((p) => (

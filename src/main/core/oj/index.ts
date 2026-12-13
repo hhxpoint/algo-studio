@@ -1,11 +1,15 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import * as leetcode from './leetcode'
+import { library } from './library'
 import * as luogu from './luogu'
 import type { CreateProblemResult, OjId, ProblemBrief, ProblemDetail } from './types'
 import { testEnv } from '../test-hooks'
 
 export type { ProblemBrief, ProblemDetail, Sample, OjId, CreateProblemResult } from './types'
+
+/** 平台的显示名：写在题解目录的 README 里 */
+const OJ_NAME: Record<OjId, string> = { library: '内置题库', leetcode: '力扣', luogu: '洛谷' }
 
 /** 冒烟/离线演示用：把 fixture 目录顶上去，不发任何网络请求。正式安装包里读不到这个开关 */
 function fixtureDir(): string | null {
@@ -17,7 +21,47 @@ const FIXTURE_LIST: ProblemBrief[] = [
   { id: '2', title: '两数相加', slug: 'add-two-numbers', difficulty: '中等', tags: ['链表'] }
 ]
 
+/**
+ * 内置题库不联网，当场就能筛完，所以界面上输入即搜。
+ * 空关键词列出全部；否则在题号、题名、slug、难度、标签里找。
+ */
+function searchLibrary(keyword: string): ProblemBrief[] {
+  const q = keyword.trim().toLowerCase()
+  return library
+    .filter((problem) => {
+      if (!q) return true
+      const text = [problem.id, problem.title, problem.slug, problem.difficulty, ...problem.tags]
+      return text.some((field) => field.toLowerCase().includes(q))
+    })
+    .map(({ id, title, slug, difficulty, tags }) => ({ id, title, slug, difficulty, tags: [...tags] }))
+}
+
+/** 题号（L003）和 slug（leap-year）都认：列表里显示的是题号，用户可能照着输 */
+function fetchLibrary(id: string): ProblemDetail {
+  const wanted = id.trim().toLowerCase()
+  const problem = library.find((p) => p.slug.toLowerCase() === wanted || p.id.toLowerCase() === wanted)
+  if (!problem) throw new Error(`内置题库里没有「${id}」这道题`)
+
+  const { statement, inputFormat, outputFormat, hint, timeLimitMs } = problem
+  return {
+    id: problem.id,
+    title: problem.title,
+    slug: problem.slug,
+    difficulty: problem.difficulty,
+    tags: [...problem.tags],
+    content: [statement, '## 输入格式', inputFormat, '## 输出格式', outputFormat, ...(hint ? ['## 提示', hint] : [])].join(
+      '\n\n'
+    ),
+    samples: problem.samples.map((sample) => ({ input: sample.input.join('\n'), output: sample.output.join('\n') })),
+    codeTemplates: {},
+    url: '',
+    ...(hint ? { hint } : {}),
+    timeLimitMs
+  }
+}
+
 export async function search(oj: OjId, keyword: string): Promise<ProblemBrief[]> {
+  if (oj === 'library') return searchLibrary(keyword)
   if (oj === 'luogu') return luogu.searchProblems(keyword)
 
   const dir = fixtureDir()
@@ -33,6 +77,8 @@ export async function search(oj: OjId, keyword: string): Promise<ProblemBrief[]>
  * 力扣列表里的 id 是题号（"1"），不能拿来取题面。
  */
 export async function fetchProblem(oj: OjId, id: string): Promise<ProblemDetail> {
+  if (oj === 'library') return fetchLibrary(id)
+
   const dir = fixtureDir()
   if (dir) {
     // 离线题库里只有这两道题。标识对不上就报错，而不是不管传什么都返回同一道：
@@ -51,11 +97,11 @@ export async function fetchProblem(oj: OjId, id: string): Promise<ProblemDetail>
   return oj === 'luogu' ? luogu.fetchProblem(id) : leetcode.fetchProblem(id)
 }
 
-function defaultTemplate(oj: OjId, lang: 'cpp' | 'python'): string {
+function defaultTemplate(oj: OjId, lang: 'cpp' | 'python', title: string): string {
   if (lang === 'python') {
-    return `import sys\n\n\ndef main() -> None:\n    data = sys.stdin.read().split()\n    # TODO: ${oj} 题解\n    print(data)\n\n\nif __name__ == '__main__':\n    main()\n`
+    return `import sys\n\n\ndef main() -> None:\n    data = sys.stdin.read().split()\n    # TODO: ${title}（${OJ_NAME[oj]}）\n    print(data)\n\n\nif __name__ == '__main__':\n    main()\n`
   }
-  return `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    // TODO: ${oj} 题解\n\n    return 0;\n}\n`
+  return `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    // TODO: ${title}（${OJ_NAME[oj]}）\n\n    return 0;\n}\n`
 }
 
 function renderReadme(detail: ProblemDetail, oj: OjId): string {
@@ -63,10 +109,11 @@ function renderReadme(detail: ProblemDetail, oj: OjId): string {
   lines.push(`# ${detail.id}. ${detail.title}`)
   lines.push('')
   const meta = [
-    `平台：${oj === 'luogu' ? '洛谷' : '力扣'}`,
+    `平台：${OJ_NAME[oj]}`,
     detail.difficulty ? `难度：${detail.difficulty}` : '',
     detail.tags?.length ? `标签：${detail.tags.join('、')}` : '',
-    `链接：${detail.url}`
+    // 内置题库没有原页面
+    detail.url ? `链接：${detail.url}` : ''
   ].filter(Boolean)
   lines.push(meta.join('  \n'))
   lines.push('')
@@ -123,10 +170,10 @@ export async function createProblemFiles(
 
   await write(join(dir, 'README.md'), renderReadme(detail, oj))
 
-  const cpp = withCppPrelude(detail.codeTemplates['cpp'] ?? defaultTemplate(oj, 'cpp'))
+  const cpp = withCppPrelude(detail.codeTemplates['cpp'] ?? defaultTemplate(oj, 'cpp', detail.title))
   await write(join(dir, 'solution.cpp'), cpp)
 
-  await write(join(dir, 'solution.py'), detail.codeTemplates['python3'] ?? defaultTemplate(oj, 'python'))
+  await write(join(dir, 'solution.py'), detail.codeTemplates['python3'] ?? defaultTemplate(oj, 'python', detail.title))
 
   await write(
     join(dir, 'meta.json'),
@@ -137,7 +184,10 @@ export async function createProblemFiles(
         title: detail.title,
         slug: detail.slug,
         difficulty: detail.difficulty,
+        tags: detail.tags ?? [],
         url: detail.url,
+        // 内置题库按数据规模定了时限，本地评测要用；在线题目没有这个信息
+        ...(detail.timeLimitMs ? { timeLimitMs: detail.timeLimitMs } : {}),
         samples: detail.samples,
         createdAt: new Date().toISOString()
       },

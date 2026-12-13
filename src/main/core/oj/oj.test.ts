@@ -2,7 +2,8 @@ import { promises as fs, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { createProblemFiles, fetchProblem } from './index'
+import { createProblemFiles, fetchProblem, search } from './index'
+import { library } from './library'
 import {
   extractSamplesFromHtml,
   parseQuestionResponse,
@@ -185,6 +186,57 @@ describe('创建题解文件：不覆盖已有的题解', () => {
     const root = workspace({})
     const result = await createProblemFiles(root, 'luogu', { ...detail, id: 'P1001', slug: 'a/b\\c' })
     expect(dirname(result.dir)).toBe(join(root, 'luogu'))
+  })
+})
+
+describe('内置题库：不联网的默认来源', () => {
+  const ids = (problems: { id: string }[]): string[] => problems.map((problem) => problem.id)
+
+  it('空关键词列出全部题目；关键词在题名、标签、题号里找，不区分大小写', async () => {
+    expect(ids(await search('library', ''))).toEqual(library.map((problem) => problem.id))
+    expect(ids(await search('library', '回文'))).toEqual(['L005'])
+    expect(ids(await search('library', '二分'))).toEqual(['L007'])
+    expect(ids(await search('library', ' l003 '))).toEqual(['L003'])
+    expect(await search('library', '没有这道题')).toEqual([])
+  })
+
+  it('题号和 slug 取到的是同一道题；样例就是运行器要的输入输出', async () => {
+    const bySlug = await fetchProblem('library', 'leap-year')
+    expect(await fetchProblem('library', 'L003')).toEqual(bySlug)
+    expect(bySlug.id).toBe('L003')
+    expect(bySlug.title).toBe('闰年判断')
+    expect(bySlug.url).toBe('')
+    expect(bySlug.samples[0]).toEqual({ input: '2024', output: 'Yes' })
+    // 题面按小节拼好：题干、输入格式、输出格式、提示
+    for (const section of ['## 输入格式', '## 输出格式', '## 提示']) expect(bySlug.content).toContain(section)
+  })
+
+  it('没有的题明确报错，而不是悄悄给出一道别的题', async () => {
+    await expect(fetchProblem('library', 'L999')).rejects.toThrow('内置题库里没有「L999」这道题')
+  })
+
+  it('创建题解文件：README 带题面和样例，两份骨架都是能直接运行的空壳', async () => {
+    const root = workspace({})
+    const result = await createProblemFiles(root, 'library', await fetchProblem('library', 'L001'))
+
+    expect(dirname(result.dir)).toBe(join(root, 'library'))
+    expect(basename(result.dir)).toBe('L001-sequence-sum')
+
+    const readme = readFileSync(join(result.dir, 'README.md'), 'utf8')
+    expect(readme).toContain('平台：内置题库')
+    expect(readme).not.toContain('链接：')
+    expect(readme).toContain('## 样例')
+    expect(readme).toContain('数列求和')
+
+    expect(readFileSync(join(result.dir, 'solution.cpp'), 'utf8')).toContain('int main()')
+    expect(readFileSync(join(result.dir, 'solution.py'), 'utf8')).toContain('def main()')
+
+    const meta = JSON.parse(readFileSync(join(result.dir, 'meta.json'), 'utf8')) as {
+      oj: string
+      timeLimitMs?: number
+    }
+    expect(meta.oj).toBe('library')
+    expect(meta.timeLimitMs).toBeGreaterThan(0)
   })
 })
 

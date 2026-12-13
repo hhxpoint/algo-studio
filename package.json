@@ -36,7 +36,8 @@
     "test": "vitest run",
     "dist": "node scripts/fetch-toolchains.mjs && npm run build && electron-builder --win",
     "dist:dir": "node scripts/fetch-toolchains.mjs && npm run build && electron-builder --win --dir",
-    "fetch:toolchains": "node scripts/fetch-toolchains.mjs"
+    "fetch:toolchains": "node scripts/fetch-toolchains.mjs",
+    "library:check": "node scripts/library-check.mjs"
   },
   "dependencies": {
     "dompurify": "^3.5.0",
