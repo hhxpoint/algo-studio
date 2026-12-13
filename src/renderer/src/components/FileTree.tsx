@@ -53,7 +53,7 @@ function Row({ node, depth, expanded, toggle, currentPath, onOpen }: RowProps) {
 
 export default function FileTree({ tree, rootName, currentPath, onOpen }: Props) {
   // 第一层目录默认展开；之后文件树刷新（保存、外部改动）不能把用户展开的目录收回去。
-  // 切换工作区时 App 用 rootName 作为 key 让组件重新挂载。
+  // 切换工作区时 App 用根路径作为 key 让组件重新挂载（两个目录可能同名，路径不会）。
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(tree.filter((n) => n.type === 'dir').map((n) => n.path))
   )

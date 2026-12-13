@@ -167,6 +167,10 @@ declare global {
       updateInstall: () => Promise<UpdateStatus | null>
       onUpdateStatus: (handler: (status: UpdateStatus) => void) => () => void
       smokeMode: boolean
+      /** 关窗口前主进程的问询：check = 有几个没保存的；save = 把没保存的都写盘后还剩几个 */
+      onCloseRequest: (
+        handler: (action: 'check' | 'save') => Promise<{ dirty: number; error?: string | null }>
+      ) => () => void
       onSyncStatus: (handler: (status: SyncStatus) => void) => () => void
     }
   }

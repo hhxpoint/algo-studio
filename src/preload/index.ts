@@ -55,6 +55,20 @@ const api = {
     return () => ipcRenderer.removeListener('lsp:diagnostics', listener)
   },
   smokeMode: process.env['ALGO_SMOKE'] === '1',
+  // 关窗口之前，主进程会来问「有几个没保存的」，或者让渲染进程把没保存的都写盘
+  onCloseRequest: (handler: (action: 'check' | 'save') => Promise<{ dirty: number; error?: string | null }>) => {
+    const listener = (_event: unknown, request: unknown): void => {
+      const { id, action } = (request ?? {}) as { id?: unknown; action?: unknown }
+      if (typeof id !== 'number' || (action !== 'check' && action !== 'save')) return
+      // 保存过程抛了错也要回话：主进程等不到回复会按「没有响应」处理
+      void handler(action).then(
+        (result) => ipcRenderer.send('ui:close-reply', id, result),
+        (err: unknown) => ipcRenderer.send('ui:close-reply', id, { dirty: 1, error: String(err) })
+      )
+    }
+    ipcRenderer.on('ui:close-request', listener)
+    return () => ipcRenderer.removeListener('ui:close-request', listener)
+  },
   onSyncStatus: (handler: (status: unknown) => void) => {
     const listener = (_event: unknown, status: unknown): void => handler(status)
     ipcRenderer.on('sync:status', listener)

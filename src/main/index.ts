@@ -12,7 +12,8 @@ import { registerOjIpc } from './ipc/oj'
 import { registerSyncIpc } from './ipc/sync'
 import { registerLspIpc, disposeLsp } from './ipc/lsp'
 import { registerUpdateIpc } from './ipc/update'
-import { runSmokeTest } from './smoke'
+import { approveQuit, installCloseGuard, registerLifecycleIpc } from './ipc/lifecycle'
+import { runSmokeTest, smokeUpdater } from './smoke'
 import { loadSettings, startScheduler } from './core/sync/service'
 
 const isDev = !app.isPackaged
@@ -107,6 +108,10 @@ function createWindow(): BrowserWindow {
 
   if (isSmoke) runSmokeTest(win)
 
+  // 关窗口（包括退出应用）之前先确认没有未保存的修改。
+  // 「重启并安装」更新走的是另一条路（ipc/update.ts），同样先过这道检查。
+  installCloseGuard(win)
+
   if (page.startsWith('file:')) win.loadFile(join(__dirname, '../renderer/index.html'))
   else win.loadURL(page)
 
@@ -166,7 +171,12 @@ if (!gotLock) {
     registerOjIpc()
     registerSyncIpc()
     registerLspIpc()
-    registerUpdateIpc()
+    registerUpdateIpc({
+      beforeInstall: (event) => approveQuit(event.sender),
+      // 冒烟的关闭守卫探针要用一个假的更新器把「重启并安装」这条通道走一遍；平时是 null
+      adapter: smokeUpdater()
+    })
+    registerLifecycleIpc()
     await loadSettings()
     startScheduler()
 

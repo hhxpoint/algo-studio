@@ -1,8 +1,10 @@
 import { app, type BrowserWindow } from 'electron'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { testEnv } from './core/test-hooks'
 import { externalOpenedForTest } from './external'
+import { FakeUpdater } from './core/update/fake-updater'
+import { CLOSE_PROBE_MODES, runCloseProbe } from './smoke-close'
 
 /**
  * 冒烟测试 harness：真正启动构建产物，在渲染进程里点文件、跑样例、切主题、注入输入法事件，
@@ -14,6 +16,19 @@ import { externalOpenedForTest } from './external'
 
 /** 冒烟期间读环境变量；正式安装包里恒为 undefined */
 const env = testEnv
+
+/**
+ * 冒烟里「有一个更新已经下载好」是演出来的：假的更新器不联网、不安装、不结束进程，只记下发生了什么。
+ * 只有 ALGO_SMOKE_FAKE_UPDATE=1 的那一轮用得到（关闭守卫探针）；其余轮次返回 null，走真实的更新器。
+ */
+let fakeUpdater: FakeUpdater | null = null
+
+/** index.ts 接线时调用 */
+export function smokeUpdater(): FakeUpdater | null {
+  if (env('ALGO_SMOKE_FAKE_UPDATE') !== '1') return null
+  fakeUpdater ??= new FakeUpdater()
+  return fakeUpdater
+}
 
 /**
  * 把当前画面截到文件。
@@ -110,8 +125,35 @@ export function runSmokeTest(win: BrowserWindow): void {
   }, 120_000)
 
   wc.once('did-finish-load', () => {
+    // 关闭守卫探针不等界面稳定（它自己轮询就绪），启动得快一些
+    const bootDelay = env('ALGO_SMOKE_CLOSE_PROBE') ? 500 : 2500
     setTimeout(() => {
       void (async () => {
+        const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+        // 关闭守卫探针（scripts/smoke.mjs 逐个场景各启动一轮）：只做这一件事，其余步骤都不跑。
+        // 窗口一旦关掉进程就没了，后面的截图、题库、运行都无从谈起。
+        const probe = env('ALGO_SMOKE_CLOSE_PROBE')
+        if (probe) {
+          const mode = CLOSE_PROBE_MODES.find((candidate) => candidate === probe)
+          if (!mode) rendererError ??= `未知的关闭守卫探针场景：${probe}`
+          else {
+            await runCloseProbe({
+              mode,
+              win,
+              updater: fakeUpdater,
+              evalInPage: (code) => wc.executeJavaScript(code),
+              sleep,
+              fail: (reason) => {
+                // 每一条都打出来：一轮里可能有几处不对，只报第一条会让人修一处、跑一次
+                console.error(`[smoke] 探针断言失败：${reason}`)
+                rendererError ??= reason
+              }
+            })
+          }
+          return
+        }
+
         // 让冒烟真正走一遍「点开若干个文件」，而不是只截一张空壳界面
         const clickCount = Number(env('ALGO_SMOKE_CLICK_FILES') ?? '0')
         if (clickCount > 0) {
@@ -123,7 +165,6 @@ export function runSmokeTest(win: BrowserWindow): void {
             await new Promise((r) => setTimeout(r, 700))
           }
         }
-        const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
         const ensureFile = async (suffix: string): Promise<string> => {
           const clicked = await wc.executeJavaScript(`(() => {
             const el = [...document.querySelectorAll('[data-type="file"]')]
@@ -488,6 +529,29 @@ export function runSmokeTest(win: BrowserWindow): void {
           }
           console.log(`[smoke] 创建题解: ${created || '(无)'}`)
           if (!created) rendererError ??= '创建题解文件失败'
+
+          // 再点一次「创建题解文件」是常有的事（上次建了目录、这次接着写）。
+          // 已经写好的题解不能被模板冲掉：先在 solution.cpp 里留个记号，再看它还在不在。
+          if (created) {
+            await sleep(600)
+            const solution = join(created.replace(/^已创建：/, '').trim(), 'solution.cpp')
+            const mine = '// probe-keep-my-solution\n'
+            await writeFile(solution, mine, 'utf8')
+            await wc.executeJavaScript(`document.querySelector('[data-testid="oj-create"]')?.click()`)
+            let again = ''
+            for (let i = 0; i < 40 && !again.startsWith('题解目录已存在'); i++) {
+              await sleep(250)
+              again = (await wc.executeJavaScript(
+                `document.querySelector('.oj-created')?.textContent ?? ''`
+              )) as string
+            }
+            console.log(`[smoke] 再次创建题解: ${again || '(无)'}`)
+            if (!again.startsWith('题解目录已存在')) {
+              rendererError ??= '再次点击「创建题解文件」没有被识别成「目录已存在」'
+            }
+            const kept = await readFile(solution, 'utf8')
+            if (kept !== mine) rendererError ??= '再次点击「创建题解文件」把已有的 solution.cpp 覆盖了'
+          }
         }
 
         if (env('ALGO_SMOKE_RUN') === '1') {
