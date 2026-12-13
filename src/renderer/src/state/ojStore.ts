@@ -29,8 +29,12 @@ interface OjState {
   create: (id: string) => Promise<void>
 }
 
+/** 每次搜索递增。先发出的搜索可能后返回（网络慢），过期的结果不能盖掉新的 */
+let searchSeq = 0
+
 export const useOj = create<OjState>((set, get) => ({
-  oj: 'leetcode',
+  // 内置题库完全离线，打开就能用，所以是默认来源
+  oj: 'library',
   keyword: '',
   results: [],
   loading: false,
@@ -40,16 +44,25 @@ export const useOj = create<OjState>((set, get) => ({
   creating: false,
   created: null,
 
-  setOj: (oj) => set({ oj, results: [], detail: null, error: null }),
-  setKeyword: (keyword) => set({ keyword }),
+  // 内置题库不联网，切过去或一输入就当场搜；在线平台要发请求，等用户按回车或点搜索
+  setOj: (oj) => {
+    set({ oj, results: [], detail: null, error: null, created: null })
+    if (oj === 'library') void get().search()
+  },
+  setKeyword: (keyword) => {
+    set({ keyword })
+    if (get().oj === 'library') void get().search()
+  },
 
   search: async () => {
     const { oj, keyword } = get()
+    const seq = ++searchSeq
     set({ loading: true, error: null, detail: null })
     try {
       const results = await window.api.ojSearch(oj, keyword)
-      set({ results, loading: false })
+      if (seq === searchSeq) set({ results, loading: false })
     } catch (e) {
+      if (seq !== searchSeq) return
       set({
         loading: false,
         error: e instanceof Error ? e.message : String(e),

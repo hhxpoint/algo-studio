@@ -471,7 +471,8 @@ export function runSmokeTest(win: BrowserWindow): void {
           await new Promise((r) => setTimeout(r, 300))
         }
 
-        // 题库面板：搜索 -> 打开题面 -> 创建文件（fixture 模式，不联网）
+        // 题库面板。默认来源是内置题库（不联网）：自动列出 -> 输入即筛 -> 清空恢复 -> 打开题面 -> 创建文件。
+        // 最后切到力扣，确认在线入口（fixture 模式，不发网络请求）也还在
         if (env('ALGO_SMOKE_OJ') === '1') {
           const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
           console.log('[smoke] step: 切到题库')
@@ -480,28 +481,53 @@ export function runSmokeTest(win: BrowserWindow): void {
           )
           await sleep(400)
 
-          await wc.executeJavaScript(`(() => {
-            const el = document.querySelector('[data-testid="oj-keyword"]')
-            if (!el) return false
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-            setter.call(el, '两数')
-            el.dispatchEvent(new Event('input', { bubbles: true }))
-            return true
-          })()`)
-          await sleep(200)
-          await wc.executeJavaScript(
-            `(() => { const b = [...document.querySelectorAll('.oj-search .ghost-btn')][0]; if (!b) return false; b.click(); return true })()`
-          )
-
-          let rows = 0
-          for (let i = 0; i < 25 && rows === 0; i++) {
-            await sleep(200)
-            rows = (await wc.executeJavaScript(
-              `document.querySelectorAll('.oj-row').length`
-            )) as number
+          const countRows = async (): Promise<number> =>
+            (await wc.executeJavaScript(`document.querySelectorAll('.oj-row').length`)) as number
+          const rowTitle = async (): Promise<string> =>
+            (await wc.executeJavaScript(`document.querySelector('.oj-row-title')?.textContent ?? ''`)) as string
+          const typeKeyword = async (text: string): Promise<void> => {
+            await wc.executeJavaScript(`(() => {
+              const el = document.querySelector('[data-testid="oj-keyword"]')
+              if (!el) return false
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+              setter.call(el, ${JSON.stringify(text)})
+              el.dispatchEvent(new Event('input', { bubbles: true }))
+              return true
+            })()`)
           }
-          console.log(`[smoke] 题库结果: ${rows}`)
-          if (rows === 0) rendererError ??= '题库搜索没有结果'
+          /** 等到 rows 的数量不等于 from 为止（最多 5 秒），返回当时的数量 */
+          const waitRowsChange = async (from: number): Promise<number> => {
+            let rows = from
+            for (let i = 0; i < 25 && rows === from; i++) {
+              await sleep(200)
+              rows = await countRows()
+            }
+            return rows
+          }
+
+          // 不输入任何东西，题目就该自己列出来
+          let total = 0
+          for (let i = 0; i < 25 && total === 0; i++) {
+            await sleep(200)
+            total = await countRows()
+          }
+          console.log(`[smoke] 内置题库列出题目: ${total}`)
+          if (total < 2) rendererError ??= '内置题库没有自动列出题目'
+
+          // 输入即筛：不用点搜索
+          await typeKeyword('回文')
+          const filtered = await waitRowsChange(total)
+          const firstTitle = await rowTitle()
+          console.log(`[smoke] 内置题库筛选「回文」: ${filtered} 道，第一道是「${firstTitle}」`)
+          if (filtered === 0 || filtered >= total || !firstTitle.includes('回文')) {
+            rendererError ??= '内置题库的关键词筛选不对'
+          }
+
+          // 清空关键词，全部题目回来
+          await typeKeyword('')
+          const restored = await waitRowsChange(filtered)
+          console.log(`[smoke] 清空关键词后: ${restored} 道`)
+          if (restored !== total) rendererError ??= '清空关键词后题目没有全部恢复'
 
           await wc.executeJavaScript(`document.querySelector('.oj-row')?.click()`)
           let hasDetail = false
@@ -552,6 +578,19 @@ export function runSmokeTest(win: BrowserWindow): void {
             const kept = await readFile(solution, 'utf8')
             if (kept !== mine) rendererError ??= '再次点击「创建题解文件」把已有的 solution.cpp 覆盖了'
           }
+
+          // 在线入口：切到力扣，走离线题库（不发网络请求）搜一次，确认这条路径没被内置题库挤坏
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.oj-tab')].find((x) => x.textContent === '力扣'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(400)
+          await typeKeyword('两数')
+          await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('.oj-search .ghost-btn'); if (!b) return false; b.click(); return true })()`
+          )
+          const online = await waitRowsChange(0)
+          console.log(`[smoke] 力扣（离线题库）搜索结果: ${online}`)
+          if (online === 0) rendererError ??= '力扣搜索没有结果'
         }
 
         if (env('ALGO_SMOKE_RUN') === '1') {

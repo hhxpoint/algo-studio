@@ -77,7 +77,7 @@ export interface RunRequest {
   timeLimitMs?: number
 }
 
-export type OjId = 'leetcode' | 'luogu'
+export type OjId = 'library' | 'leetcode' | 'luogu'
 
 export interface ProblemBrief {
   id: string
@@ -97,7 +97,12 @@ export interface ProblemDetail extends ProblemBrief {
   content: string
   samples: ProblemSample[]
   codeTemplates: Record<string, string>
+  /** 在线题目的原页面；内置题库没有 */
   url: string
+  /** 题目的提示（有才给） */
+  hint?: string
+  /** 时限（毫秒）。内置题库按数据规模定，在线题目没有这个信息 */
+  timeLimitMs?: number
 }
 
 export interface CreateProblemResult {

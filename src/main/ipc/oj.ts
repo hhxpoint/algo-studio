@@ -3,7 +3,7 @@ import { problemId, searchKeyword } from '../core/oj/input'
 import { handle } from './guard'
 import { getWorkspaceRoot } from './workspace'
 
-const OJS = new Set<OjId>(['leetcode', 'luogu'])
+const OJS = new Set<OjId>(['library', 'leetcode', 'luogu'])
 
 function assertOj(value: unknown): OjId {
   if (!OJS.has(value as OjId)) throw new Error(`不支持的平台: ${String(value)}`)

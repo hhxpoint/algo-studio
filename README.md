@@ -1,6 +1,6 @@
 # Algo Studio
 
-**本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
+**本地优先的算法刷题客户端。** 内置离线题库，题面也可直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
 ![status](https://img.shields.io/badge/status-v0.3.0-2f6feb)
@@ -47,6 +47,7 @@
 Algo Studio 把这一串收进一个窗口：
 
 - 左边题库，中间题面，右边代码，编译结果和样例对比在同屏
+- **内置题库**：自带一批原创的经典题，不联网也能看题、建题解；力扣 / 洛谷作为在线来源保留
 - 文件树、编辑器、运行面板都能拖动调整；5 套主题和可自定义的强调色
 - 每题一个目录，题面、代码、元信息、通过状态一起落盘
 - 后台定时 commit + push 到你的 GitHub，换台电脑接着刷
@@ -203,6 +204,7 @@ electron_mirror=https://npmmirror.com/mirrors/electron/
 - [x] **M1 编辑体验** —— 多标签 / 命令面板 / 快速打开 / 现场恢复；组合输入已自动化验收，候选框位置仍需实机看一眼
 - [x] **M2 编译运行** —— 工具链探测、编译任务、样例判题（AC/WA/TLE/RE/CE）、超时杀进程树、WA 定位到行
 - [x] **M3 题库** —— 力扣搜题 / 题面 / 样例 / 代码骨架；洛谷按题号拉题（`lentille-context` 解析）；一键生成题解目录
+- [x] **内置题库** —— 题目即代码：原创题面 + 按需生成的测试数据 + C++ / Python 参考解法；离线可用，是题库面板的默认来源
 - [x] **M4 同步** —— GitHub REST API 建 commit（不走 git 协议）、按 blob 哈希增量、增删改都已验、定时器 + 状态栏
 - [x] **M5 语言智能** —— 竞赛片段补全 + clangd / pyright（补全、悬停、诊断、F12 / Ctrl+Click 跳转）
 - [x] **M6 分发** —— electron-builder 出 NSIS 安装包 + 免安装版；electron-updater 自动检查/下载/安装
