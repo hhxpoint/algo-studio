@@ -2,7 +2,7 @@ import { promises as fs, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { createProblemFiles } from './index'
+import { createProblemFiles, fetchProblem } from './index'
 import {
   extractSamplesFromHtml,
   parseQuestionResponse,
@@ -185,5 +185,28 @@ describe('创建题解文件：不覆盖已有的题解', () => {
     const root = workspace({})
     const result = await createProblemFiles(root, 'luogu', { ...detail, id: 'P1001', slug: 'a/b\\c' })
     expect(dirname(result.dir)).toBe(join(root, 'luogu'))
+  })
+})
+
+describe('离线题库模式按真实接口的契约校验标识', () => {
+  // 冒烟走的是离线题库（ALGO_OJ_FIXTURE）。它此前不管传什么标识都返回同一道题，
+  // 于是「界面传题号、接口要 slug」这个问题一直没被发现：真实力扣接口对题号返回 null。
+  const previous = process.env['ALGO_OJ_FIXTURE']
+  afterAll(() => {
+    if (previous === undefined) delete process.env['ALGO_OJ_FIXTURE']
+    else process.env['ALGO_OJ_FIXTURE'] = previous
+  })
+
+  it('力扣用 slug 取题面；传题号会明确报错，而不是悄悄给出一道别的题', async () => {
+    process.env['ALGO_OJ_FIXTURE'] = fixtures
+    const detail = await fetchProblem('leetcode', 'two-sum')
+    expect(detail.slug).toBe('two-sum')
+    await expect(fetchProblem('leetcode', '1')).rejects.toThrow('离线题库里没有「1」这道题')
+  })
+
+  it('洛谷用题号，大小写不敏感', async () => {
+    process.env['ALGO_OJ_FIXTURE'] = fixtures
+    expect((await fetchProblem('luogu', 'p1001')).id).toBe('P1001')
+    await expect(fetchProblem('luogu', 'P1002')).rejects.toThrow('离线题库里没有「P1002」这道题')
   })
 })

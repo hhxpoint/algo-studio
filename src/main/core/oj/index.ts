@@ -28,9 +28,18 @@ export async function search(oj: OjId, keyword: string): Promise<ProblemBrief[]>
   return leetcode.searchProblems(keyword)
 }
 
+/**
+ * 取题面。id 是题目的 slug（力扣如 two-sum，洛谷如 P1001）——真实接口只认它。
+ * 力扣列表里的 id 是题号（"1"），不能拿来取题面。
+ */
 export async function fetchProblem(oj: OjId, id: string): Promise<ProblemDetail> {
   const dir = fixtureDir()
   if (dir) {
+    // 离线题库里只有这两道题。标识对不上就报错，而不是不管传什么都返回同一道：
+    // 否则冒烟发现不了「界面传的标识和真实接口要的对不上」（力扣就出过这个问题）
+    const known = oj === 'luogu' ? 'P1001' : 'two-sum'
+    const wanted = oj === 'luogu' ? id.trim().toUpperCase() : id.trim()
+    if (wanted !== known) throw new Error(`离线题库里没有「${id}」这道题（只有 ${known}）`)
     if (oj === 'luogu') {
       const html = await fs.readFile(join(dir, 'luogu-p1001.html'), 'utf8')
       return luogu.parseLuoguHtml(html)

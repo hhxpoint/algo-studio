@@ -93,12 +93,13 @@ export default function ProblemPanel() {
             <button
               className="primary-btn"
               disabled={creating}
-              onClick={() => void create(detail.id)}
+              // 取题面、建题解用的都是 slug：力扣的 id 是题号（"1"），接口不认
+              onClick={() => void create(detail.slug)}
               data-testid="oj-create"
             >
               {createLabel}
             </button>
-            <button className="ghost-btn" onClick={() => void open(detail.id)}>
+            <button className="ghost-btn" onClick={() => void open(detail.slug)}>
               刷新
             </button>
           </div>
@@ -132,7 +133,7 @@ export default function ProblemPanel() {
             </div>
           )}
           {results.map((p) => (
-            <button key={p.slug} className="oj-row" onClick={() => void open(p.id)}>
+            <button key={p.slug} className="oj-row" onClick={() => void open(p.slug)}>
               <span className="oj-row-id">{p.id}</span>
               <span className="oj-row-title">{p.title}</span>
               {p.difficulty && <span className="oj-row-diff">{p.difficulty}</span>}
