@@ -1,49 +1,15 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { runOnce } from './runner'
+import { NO_TLE, cleanupWorkspaces, cppAvailable, pythonAvailable, workspace } from './testing'
 
-/** 没装 python 的机器（比如干净的 CI Windows）跳过，而不是红一片 */
-function hasPython(): boolean {
-  try {
-    execFileSync('python', ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-}
+// 没有对应工具链的机器（比如干净的 CI）整组跳过，而不是红一片；
+// 判断顺序与运行器一致：先看内置工具链，再看 PATH。
+const enabled = pythonAvailable
+const cppEnabled = cppAvailable
 
-function hasGpp(): boolean {
-  try {
-    execFileSync('g++', ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-}
-
-const enabled = hasPython()
-const cppEnabled = hasGpp()
-const dirs: string[] = []
-
-/** CI 冷启动与 Defender 扫描会让解释器启动明显变慢；判题用例只验证结果，不测性能 */
-const NO_TLE = 10_000
-
-function workspace(files: Record<string, string>): string {
-  const base = join(process.cwd(), '.tmp')
-  mkdirSync(base, { recursive: true })
-  const dir = mkdtempSync(join(base, 'algo-studio-test-'))
-  dirs.push(dir)
-  for (const [name, content] of Object.entries(files)) {
-    writeFileSync(join(dir, name), content, 'utf8')
-  }
-  return dir
-}
-
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
-})
+afterAll(cleanupWorkspaces)
 
 describe.skipIf(!enabled)('runOnce（真实子进程）', () => {
   it('喂 stdin、收 stdout、判 AC', async () => {
