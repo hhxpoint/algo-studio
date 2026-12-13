@@ -1,8 +1,7 @@
 import { spawn, execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { judgeRun, type RunStatus } from '../../shared/judge'
 import type { LangId } from './toolchain'
 import { bundledGpp, bundledPython, withToolchainPath } from './toolchains'
@@ -284,6 +283,18 @@ async function readTextSafe(file: string): Promise<string> {
   }
 }
 
+/** 编译产物已经存在且不是空文件。它只会由一次完整的编译改名而来，存在就是完整可用的 */
+async function isBuilt(exe: string): Promise<boolean> {
+  try {
+    return (await fs.stat(exe)).size > 0
+  } catch {
+    return false
+  }
+}
+
+/** 临时文件生成后这么久之内，可能是别的进程正在进行的编译，清理时先放过它 */
+const FRESH_TEMP_MS = 60_000
+
 /** 只保留当前指纹的产物；旧版本的 `<stem>.exe` 也顺手清掉 */
 async function pruneStaleArtifacts(buildDir: string, stem: string, keepHash: string): Promise<void> {
   try {
@@ -297,12 +308,93 @@ async function pruneStaleArtifacts(buildDir: string, stem: string, keepHash: str
             !keep.has(name) &&
             /\.(exe|log|tmp)$/i.test(name)
         )
-        .map((name) => fs.rm(join(buildDir, name), { force: true }).catch(() => {}))
+        .map(async (name) => {
+          try {
+            const full = join(buildDir, name)
+            if (/\.tmp$/i.test(name) && Date.now() - (await fs.stat(full)).mtimeMs < FRESH_TEMP_MS) return
+            await fs.rm(full, { force: true })
+          } catch {
+            // 被占用或已经不在了：留着下次再清
+          }
+        })
     )
   } catch {
     // 清理失败不影响运行
   }
 }
+
+interface CompileOptions {
+  cwd: string
+  outputLimitBytes: number
+  env: NodeJS.ProcessEnv
+  /** 源文件名（不含扩展名）和这次编译的指纹：清理旧产物时要知道该保留哪些 */
+  stem: string
+  hash: string
+}
+
+/**
+ * 编译一份 C++ 源码。exe 是编译缓存的键：源码、编译器、参数任一不同，exe 就不同。
+ * 调用方负责保证同一进程里同一个 exe 同时只有一个编译在进行（见 compiling）。
+ */
+async function compileCpp(
+  gpp: string,
+  source: string,
+  exe: string,
+  logPath: string,
+  opts: CompileOptions
+): Promise<Prepared> {
+  // 先写到临时文件再改名成正式产物：中途失败不会留下一个「看起来存在」的半成品 exe。
+  // 临时文件名带上进程号：两个进程同时编译同一份源码时，不会往同一个文件里写
+  const tempExe = `${exe}.${process.pid}.tmp`
+  await fs.rm(tempExe, { force: true }).catch(() => {})
+  const compile = await execWithLimits(gpp, [...CPP_FLAGS, '-o', tempExe, source], {
+    cwd: opts.cwd,
+    timeLimitMs: 30000,
+    outputLimitBytes: opts.outputLimitBytes,
+    env: opts.env
+  })
+  const compileOutput = `${compile.stdout}${compile.stderr}`.trim()
+  if (compile.code !== 0) {
+    await fs.rm(tempExe, { force: true }).catch(() => {})
+    return {
+      executable: exe,
+      args: [],
+      compileOutput: compileOutput || '编译失败（编译器没有输出信息）',
+      compileFailed: true,
+      compileMs: compile.timeMs,
+      cached: false
+    }
+  }
+  await fs.rm(exe, { force: true }).catch(() => {})
+  try {
+    await fs.rename(tempExe, exe)
+  } catch (error) {
+    // 目标位置上已经有编好的程序——另一个进程抢先编完了，甚至正在运行它。Windows 上运行中的
+    // 程序不能被覆盖，也不需要覆盖：同一份源码编出来的是同一个程序，直接用现成的
+    if (!(await isBuilt(exe))) throw error
+    await fs.rm(tempExe, { force: true }).catch(() => {})
+  }
+  await fs.writeFile(logPath, compileOutput, 'utf8').catch(() => {})
+  await pruneStaleArtifacts(dirname(exe), opts.stem, opts.hash)
+  return {
+    executable: exe,
+    args: [],
+    compileOutput,
+    compileFailed: false,
+    compileMs: compile.timeMs,
+    cached: false
+  }
+}
+
+/**
+ * 正在进行的 C++ 编译，按目标文件区分。
+ *
+ * 同一份源码的几个请求同时到达时，都还没有到编译产物，都会走编译这一步。各编各的会出事：
+ * 它们的临时文件和目标文件是同一个名字，先编完的那个把程序跑起来之后，后面的改名就会
+ * 撞上「运行中的 exe 不能被覆盖」（Windows 上是 EBUSY），整个请求直接失败。所以只让第一个
+ * 真的编译，其余的等它编完直接用结果。
+ */
+const compiling = new Map<string, Promise<Prepared>>()
 
 async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessEnv): Promise<Prepared> {
   const source = params.file
@@ -322,57 +414,30 @@ async function prepare(params: RunParams, buildDir: string, env: NodeJS.ProcessE
     const exe = join(buildDir, `${stem}.${hash}.exe`)
     const logPath = join(buildDir, `${stem}.${hash}.log`)
 
-    if (existsSync(exe)) {
-      try {
-        const stat = await fs.stat(exe)
-        if (stat.size > 0) {
-          return {
-            executable: exe,
-            args: [],
-            compileOutput: await readTextSafe(logPath),
-            compileFailed: false,
-            compileMs: 0,
-            cached: true
-          }
-        }
-      } catch {
-        // 文件刚被删/占用：走正常编译
-      }
-    }
-
-    // 先写到 .tmp 再改名：中途失败不会留下一个「看起来存在」的半成品 exe
-    const tempExe = `${exe}.tmp`
-    await fs.rm(tempExe, { force: true }).catch(() => {})
-    const compile = await execWithLimits(gpp, [...CPP_FLAGS, '-o', tempExe, source], {
-      cwd,
-      timeLimitMs: 30000,
-      outputLimitBytes,
-      env
-    })
-    const compileOutput = `${compile.stdout}${compile.stderr}`.trim()
-    if (compile.code !== 0) {
-      await fs.rm(tempExe, { force: true }).catch(() => {})
+    if (await isBuilt(exe)) {
       return {
         executable: exe,
         args: [],
-        compileOutput: compileOutput || '编译失败（编译器没有输出信息）',
-        compileFailed: true,
-        compileMs: compile.timeMs,
-        cached: false
+        compileOutput: await readTextSafe(logPath),
+        compileFailed: false,
+        compileMs: 0,
+        cached: true
       }
     }
-    await fs.rm(exe, { force: true }).catch(() => {})
-    await fs.rename(tempExe, exe)
-    await fs.writeFile(logPath, compileOutput, 'utf8').catch(() => {})
-    await pruneStaleArtifacts(buildDir, stem, hash)
-    return {
-      executable: exe,
-      args: [],
-      compileOutput,
-      compileFailed: false,
-      compileMs: compile.timeMs,
-      cached: false
+
+    // 另一个请求正在编同一份源码：等它，别再编一遍
+    const inflight = compiling.get(exe)
+    if (inflight) {
+      const prepared = await inflight
+      // 编译的活不是这次干的：不占编译时间；编失败了就照实报告失败
+      return { ...prepared, compileMs: 0, cached: !prepared.compileFailed }
     }
+
+    const task = compileCpp(gpp, source, exe, logPath, { cwd, outputLimitBytes, env, stem, hash }).finally(() => {
+      if (compiling.get(exe) === task) compiling.delete(exe)
+    })
+    compiling.set(exe, task)
+    return task
   }
 
   if (params.lang === 'rust') {

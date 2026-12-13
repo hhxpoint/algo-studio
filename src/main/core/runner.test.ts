@@ -119,4 +119,68 @@ describe.skipIf(!cppEnabled)('runOnce（真实 g++）', () => {
     expect(third.status).toBe('AC')
     expect(third.cached).toBe(false)
   }, 60000)
+
+  it('同一份源码同时运行多次：只编译一次，其余几次等它编完直接复用', async () => {
+    const dir = workspace({
+      'race.cpp': '#include <bits/stdc++.h>\nusing namespace std;\nint main(){int a;cin>>a;cout<<a*2<<"\\n";}\n'
+    })
+    const params = {
+      file: join(dir, 'race.cpp'),
+      lang: 'cpp' as const,
+      stdin: '21\n',
+      expected: '42',
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
+    }
+
+    // 四个请求在同一刻发起：都还没来得及看到编译产物，都要走编译这一步
+    const results = await Promise.all([runOnce(params), runOnce(params), runOnce(params), runOnce(params)])
+
+    expect(results.map((result) => result.status)).toEqual(['AC', 'AC', 'AC', 'AC'])
+    expect(results.map((result) => result.stdout.trim())).toEqual(['42', '42', '42', '42'])
+    // 只有一次是真的编译了；其余几次既不报错，也不该再花编译时间
+    expect(results.filter((result) => !result.cached)).toHaveLength(1)
+    expect(results.filter((result) => result.cached).every((result) => result.compileMs === 0)).toBe(true)
+  }, 60000)
+
+  it('同一份有语法错误的源码同时运行多次：每一次都照实报告编译失败', async () => {
+    const dir = workspace({ 'broken.cpp': 'int main( {\n' })
+    const params = {
+      file: join(dir, 'broken.cpp'),
+      lang: 'cpp' as const,
+      stdin: '',
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
+    }
+
+    const results = await Promise.all([runOnce(params), runOnce(params), runOnce(params)])
+
+    expect(results.map((result) => result.status)).toEqual(['CE', 'CE', 'CE'])
+    for (const result of results) expect(result.compileOutput, '编译器的话要带给用户').not.toBe('')
+    // 失败的编译同样只做一次
+    expect(results.filter((result) => result.compileMs > 0)).toHaveLength(1)
+    expect(results.every((result) => !result.cached)).toBe(true)
+  }, 60000)
+
+  it('并发的那一次结束后，登记随之清除：之后改了源码会正常重新编译', async () => {
+    const dir = workspace({
+      'after.cpp': '#include <bits/stdc++.h>\nusing namespace std;\nint main(){puts("1");}\n'
+    })
+    const file = join(dir, 'after.cpp')
+    const params = {
+      file,
+      lang: 'cpp' as const,
+      stdin: '',
+      expected: '1',
+      buildDir: join(dir, 'build'),
+      timeLimitMs: NO_TLE
+    }
+
+    await Promise.all([runOnce(params), runOnce(params)])
+
+    writeFileSync(file, '#include <bits/stdc++.h>\nusing namespace std;\nint main(){puts("2");}\n', 'utf8')
+    const changed = await runOnce({ ...params, expected: '2' })
+    expect(changed.status).toBe('AC')
+    expect(changed.cached).toBe(false)
+  }, 60000)
 })
