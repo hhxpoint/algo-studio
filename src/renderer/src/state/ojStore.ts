@@ -58,11 +58,12 @@ export const useOj = create<OjState>((set, get) => ({
     }
   },
 
-  open: async (id) => {
+  /** slug 是取题面的标识（力扣 two-sum、洛谷 P1001），不是列表里显示的题号 */
+  open: async (slug) => {
     const { oj } = get()
     set({ detailLoading: true, error: null, created: null })
     try {
-      const detail = await window.api.ojFetch(oj, id)
+      const detail = await window.api.ojFetch(oj, slug)
       set({ detail, detailLoading: false })
     } catch (e) {
       set({ detailLoading: false, error: e instanceof Error ? e.message : String(e) })
@@ -71,12 +72,12 @@ export const useOj = create<OjState>((set, get) => ({
 
   back: () => set({ detail: null, error: null, created: null }),
 
-  create: async (id) => {
+  create: async (slug) => {
     const { oj } = get()
     set({ creating: true, error: null })
     try {
       // 主进程只补上缺的文件：已经写好的题解不会被模板冲掉
-      const result = await window.api.ojCreate(oj, id)
+      const result = await window.api.ojCreate(oj, slug)
       set({ creating: false, created: { dir: result.dir, created: result.files.length, skipped: result.skipped.length } })
 
       // 新目录要立刻出现在文件树里，并把代码直接开成标签——少一次手动找文件
