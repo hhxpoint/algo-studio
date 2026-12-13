@@ -26,5 +26,11 @@ export interface ProblemDetail extends ProblemBrief {
 
 export interface CreateProblemResult {
   dir: string
+  /** 这次真正写下去的文件 */
   files: string[]
+  /**
+   * 已经存在、因此没有动的文件。
+   * 「创建题解文件」对同一道题再点一次是常有的事，已经写好的题解不能被模板冲掉。
+   */
+  skipped: string[]
 }

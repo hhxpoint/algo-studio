@@ -3,6 +3,13 @@ import type { OjId, ProblemBrief, ProblemDetail } from '../../../shared/api'
 import { useWorkspace } from './store'
 import { basename } from '../utils/path'
 
+/** 「创建题解文件」的结果：目录、这次写了几个、有几个因为已存在而没动 */
+export interface CreatedProblem {
+  dir: string
+  created: number
+  skipped: number
+}
+
 interface OjState {
   oj: OjId
   keyword: string
@@ -12,7 +19,7 @@ interface OjState {
   detailLoading: boolean
   error: string | null
   creating: boolean
-  createdDir: string | null
+  created: CreatedProblem | null
 
   setOj: (oj: OjId) => void
   setKeyword: (keyword: string) => void
@@ -31,7 +38,7 @@ export const useOj = create<OjState>((set, get) => ({
   detailLoading: false,
   error: null,
   creating: false,
-  createdDir: null,
+  created: null,
 
   setOj: (oj) => set({ oj, results: [], detail: null, error: null }),
   setKeyword: (keyword) => set({ keyword }),
@@ -53,7 +60,7 @@ export const useOj = create<OjState>((set, get) => ({
 
   open: async (id) => {
     const { oj } = get()
-    set({ detailLoading: true, error: null, createdDir: null })
+    set({ detailLoading: true, error: null, created: null })
     try {
       const detail = await window.api.ojFetch(oj, id)
       set({ detail, detailLoading: false })
@@ -62,20 +69,26 @@ export const useOj = create<OjState>((set, get) => ({
     }
   },
 
-  back: () => set({ detail: null, error: null, createdDir: null }),
+  back: () => set({ detail: null, error: null, created: null }),
 
   create: async (id) => {
     const { oj } = get()
     set({ creating: true, error: null })
     try {
+      // 主进程只补上缺的文件：已经写好的题解不会被模板冲掉
       const result = await window.api.ojCreate(oj, id)
-      set({ creating: false, createdDir: result.dir })
+      set({ creating: false, created: { dir: result.dir, created: result.files.length, skipped: result.skipped.length } })
 
-      // 新目录要立刻出现在文件树里，并把代码骨架直接开成标签——少一次手动找文件
+      // 新目录要立刻出现在文件树里，并把代码直接开成标签——少一次手动找文件
       const workspace = useWorkspace.getState()
       await workspace.refreshTree()
+      // 优先打开这次新建的骨架；目录已存在时打开已有的 solution.cpp（主进程没有覆盖它）
+      const isCode = (file: string): boolean => /\.(cpp|cc|cxx|py)$/i.test(file)
       const target =
-        result.files.find((file) => /\.(cpp|cc|cxx|py)$/i.test(file)) ?? result.files[0]
+        result.files.find(isCode) ??
+        result.skipped.find((file) => isCode(file) && basename(file) === 'solution.cpp') ??
+        result.files[0] ??
+        result.skipped[0]
       if (target) {
         const file = await window.api.readFile(target)
         workspace.openTab(file.path, basename(file.path), file.content)
