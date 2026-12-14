@@ -313,3 +313,22 @@
   - `npm run build` 通过；`node scripts/smoke.mjs` PASSED，新增搜索/右键步骤：
     搜 `twoSum` 得 3 处、点结果跳到第 6 行、右键菜单渲染，截图 `out/smoke-search.png`、
     `out/smoke-tree-menu.png`。
+
+## 2026-12-14 · v0.3.1 发布
+
+- 版本号 0.3.0 → 0.3.1（package.json 与 lock 同步），README / SECURITY / 发版说明一并更新。
+- 本地出包（Windows x64，Node 24.22.1，electron-builder 26.18.0，未签名）：
+  - `Algo-Studio-0.3.1-x64.exe` 222,345,010 B，
+    SHA256 `0c602e333139942765727739d2001085a1f8a1c8d69684d1c18668a4481c827b`；
+  - `Algo-Studio-0.3.1-portable.exe` 176,592,742 B，
+    SHA256 `e30da010052410e318ce0ebcbb26db76061491dbbcdf439153ca1a5b02768a93`；
+  - `latest.yml` 与 `SHA256SUMS.txt` 由 `scripts/make-release-metadata.mjs` 重新生成，
+    latest.yml 中的 sha512 与安装器实算值一致。
+- 校验：
+  - `release/win-unpacked/Algo Studio.exe` 的 ProductVersion 为 0.3.1.0；
+  - 用 7-Zip 直接列安装器与便携版：`resources/app.asar`、`resources/app-update.yml`
+    （provider=github，hhxpoint/algo-studio）以及 mingw64 / python / clangd / pyright
+    四个工具链标记都在包内；
+  - portable 首次打包被 10 分钟的后台时限中断，改用更长时限重跑成功，安装器未受影响。
+- 发布：打 `v0.3.1` tag 并推送，Release 挂安装器、便携版、latest.yml、blockmap 与
+  SHA256SUMS.txt；安装包未签名，SmartScreen 提示按 SECURITY.md 处理。
