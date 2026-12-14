@@ -331,4 +331,7 @@
     四个工具链标记都在包内；
   - portable 首次打包被 10 分钟的后台时限中断，改用更长时限重跑成功，安装器未受影响。
 - 发布：打 `v0.3.1` tag 并推送，Release 挂安装器、便携版、latest.yml、blockmap 与
-  SHA256SUMS.txt；安装包未签名，SmartScreen 提示按 SECURITY.md 处理。
+  SHA256SUMS.txt，并标记为 Latest；安装包未签名，SmartScreen 提示按 SECURITY.md 处理。
+- 上传踩坑：200MB 级资产走 Clash 代理反复 EOF（连 Release 草稿清理也断），
+  改为直连 GitHub，用 `curl --http1.1` + 按名称查重/重试逐个上传；发布后用
+  GitHub 资产的 sha256 digest 复核，与 SHA256SUMS.txt 完全一致。
