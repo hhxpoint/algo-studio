@@ -5,6 +5,7 @@ import {
   closeDocument,
   isDocumentDirty,
   markDocumentSaved,
+  moveDocumentUnder,
   openDocument,
   setDocumentText
 } from './documents'
@@ -32,6 +33,7 @@ interface WorkspaceStore {
   activate: (path: string) => void
   updateDocument: (path: string, text: string) => void
   markSaved: (path: string, written?: string) => void
+  renamePath: (from: string, to: string, name: string) => void
   setRestoreCursor: (cursor: WorkspaceStore['restoreCursor']) => void
   consumeRestoreCursor: () => void
 }
@@ -110,6 +112,31 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   markSaved: (path, written) => {
     const dirty = markDocumentSaved(path, written)
     set((s) => ({ tabs: withDirty(s.tabs, path, dirty) }))
+  },
+
+  renamePath: (from, to, name) => {
+    moveDocumentUnder(from, to)
+    set((s) => {
+      const remap = (path: string): string => {
+        if (path === from) return to
+        if (path.startsWith(`${from}/`) || path.startsWith(`${from}\\`)) {
+          return to + path.slice(from.length)
+        }
+        return path
+      }
+      let changed = false
+      const tabs = s.tabs.map((tab) => {
+        const path = remap(tab.path)
+        if (path === tab.path) return tab
+        changed = true
+        return { ...tab, path, name: tab.path === from ? name : tab.name }
+      })
+      const activePath = s.activePath ? remap(s.activePath) : null
+      const restoreCursor = s.restoreCursor
+        ? { ...s.restoreCursor, path: remap(s.restoreCursor.path) }
+        : null
+      return changed ? { tabs, activePath, restoreCursor } : { activePath, restoreCursor }
+    })
   },
 
   setRestoreCursor: (restoreCursor) => set({ restoreCursor }),

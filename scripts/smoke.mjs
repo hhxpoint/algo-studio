@@ -67,6 +67,7 @@ const env = {
   ALGO_SMOKE_PALETTE: process.env.ALGO_SMOKE_PALETTE ?? '1',
   ALGO_SMOKE_RUN: process.env.ALGO_SMOKE_RUN ?? '1',
   ALGO_SMOKE_OJ: process.env.ALGO_SMOKE_OJ ?? '1',
+  ALGO_SMOKE_SEARCH: process.env.ALGO_SMOKE_SEARCH ?? '1',
   ALGO_SMOKE_SYNC: process.env.ALGO_SMOKE_SYNC ?? '1',
   ALGO_SMOKE_LSP: process.env.ALGO_SMOKE_LSP ?? '1',
   ALGO_SMOKE_IME: process.env.ALGO_SMOKE_IME ?? '1',

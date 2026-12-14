@@ -1,4 +1,5 @@
 import type { Tab } from '../state/store'
+import Icon from './Icon'
 
 interface Props {
   tabs: Tab[]
@@ -25,6 +26,7 @@ export default function Tabs({ tabs, activePath, onActivate, onClose }: Props) {
               if (e.button === 1) onClose(tab.path)
             }}
           >
+            <Icon name={tab.name} size={13} className="tab-icon" />
             <span className="tab-name">{tab.name}</span>
             {dirty && <span className="tab-dirty" title="未保存">●</span>}
             <button

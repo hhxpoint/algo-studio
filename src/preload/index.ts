@@ -8,6 +8,13 @@ const api = {
   writeFile: (target: string, content: string) =>
     ipcRenderer.invoke('workspace:write', target, content),
   getRoot: () => ipcRenderer.invoke('workspace:root'),
+  createEntry: (target: string, kind: 'file' | 'dir') =>
+    ipcRenderer.invoke('workspace:create', target, kind),
+  renameEntry: (target: string, name: string) =>
+    ipcRenderer.invoke('workspace:rename', target, name),
+  trashEntry: (target: string) => ipcRenderer.invoke('workspace:trash', target),
+  revealEntry: (target: string) => ipcRenderer.invoke('workspace:reveal', target),
+  searchRun: (query: unknown) => ipcRenderer.invoke('search:run', query),
   onTreeChanged: (handler: () => void) => {
     const listener = (): void => handler()
     ipcRenderer.on('workspace:tree-changed', listener)

@@ -1,24 +1,16 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs, watch, type FSWatcher } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import * as path from 'node:path'
-
-const IGNORED = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'out',
-  'release',
-  'build',
-  '.vite',
-  '.cache',
-  '__pycache__',
-  '.idea',
-  '.vs'
-])
+import {
+  createEntry,
+  renameEntry,
+  trashEntry,
+  type FileOpsDeps
+} from '../core/file-ops'
+import { IGNORED_DIRS, isHiddenEntry, MAX_SCAN_DEPTH } from '../core/workspace-rules'
 
 const MAX_ENTRIES = 4000
-const MAX_DEPTH = 8
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 
 export interface TreeNode {
@@ -55,7 +47,7 @@ export function isInsideWorkspace(target: string): boolean {
 }
 
 async function readTree(dir: string, depth: number, counter: { n: number }): Promise<TreeNode[]> {
-  if (depth > MAX_DEPTH) return []
+  if (depth > MAX_SCAN_DEPTH) return []
   let entries: Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
@@ -68,8 +60,8 @@ async function readTree(dir: string, depth: number, counter: { n: number }): Pro
 
   for (const entry of entries) {
     if (counter.n >= MAX_ENTRIES) break
-    if (entry.name.startsWith('.') && entry.name !== '.gitignore') continue
-    if (IGNORED.has(entry.name)) continue
+    if (isHiddenEntry(entry.name)) continue
+    if (IGNORED_DIRS.has(entry.name)) continue
 
     const full = path.join(dir, entry.name)
     counter.n += 1
@@ -102,7 +94,7 @@ let notifyTimer: ReturnType<typeof setTimeout> | null = null
 
 function shouldIgnoreWatch(rel: string): boolean {
   const parts = rel.replace(/\\/g, '/').split('/')
-  return parts.some((part) => !part || part.startsWith('.') || IGNORED.has(part))
+  return parts.some((part) => !part || part.startsWith('.') || IGNORED_DIRS.has(part))
 }
 
 function broadcastTreeChanged(): void {
@@ -202,6 +194,31 @@ export function registerWorkspaceIpc(): void {
     await fs.mkdir(path.dirname(abs), { recursive: true })
     await fs.writeFile(abs, content, 'utf8')
     return { path: abs, bytes: Buffer.byteLength(content, 'utf8') }
+  })
+
+  // 文件树上的操作。路径一律先过工作区边界这道关；名字的规则和不覆盖的保证在 core/file-ops 里
+  const fileOps = (): FileOpsDeps => ({
+    root: allowedRoot ?? '',
+    trash: (target) => shell.trashItem(target),
+    assertAllowed: (target) => assertInside(target)
+  })
+
+  ipcMain.handle('workspace:create', async (_event, target: unknown, kind: unknown) => {
+    if (kind !== 'file' && kind !== 'dir') throw new Error('只能新建文件或目录')
+    return { path: await createEntry(fileOps(), target as string, kind) }
+  })
+
+  ipcMain.handle('workspace:rename', async (_event, target: unknown, name: unknown) =>
+    renameEntry(fileOps(), target as string, name)
+  )
+
+  ipcMain.handle('workspace:trash', async (_event, target: unknown) => ({
+    path: await trashEntry(fileOps(), target as string)
+  }))
+
+  ipcMain.handle('workspace:reveal', async (_event, target: unknown) => {
+    if (typeof target !== 'string' || !target) throw new Error('缺少路径')
+    shell.showItemInFolder(assertInside(target))
   })
 
   ipcMain.handle('workspace:root', () => allowedRoot)

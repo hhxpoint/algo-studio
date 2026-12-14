@@ -276,3 +276,40 @@
   命中本地缓存。portable 的第二次 7z 压缩较慢，单独跑 `--win portable` 完成。
 - Release 作为 Latest 发布后，v0.2.2 及更早客户端因 Latest Release 停在 v0.2.0，
   仍会显示「已是最新」，需要手动安装一次；从 v0.3.0 起自动更新恢复。
+
+## 2026-12-14 · 全工作区搜索 + 文件树整理
+
+- 承接云端任务「内置题库快速迭代成品」中因配额中断的 UI 轮：那份草稿基于另一条代码线
+  （tokens.css、85 个 Lucide 图标），本轮没有照搬，而是把它的主进程能力移植到本地
+  v0.3.0 结构上，并按现有样式补完界面。
+- 主进程：
+  - `core/workspace-rules.ts`：文件树与搜索共用同一套忽略规则（`node_modules`/`.git`/
+    `out`/`release`…、隐藏项、最大深度 8），两边结果永远一致；
+  - `core/file-text.ts`：UTF-8 严格解码，NUL 或非法字节直接判二进制跳过；
+  - `core/search.ts`：纯字面量搜索（不做正则，避免 ReDoS），支持 smart case 与整词；
+    结果上限 2000 处 / 200 文件 / 单文件 200 处 / 扫描 2 万文件 / 8MB 文件 / 3s 预算，
+    被截断会如实上报；列号按 UTF-16、预览行裁 240 字符，CRLF / BOM / emoji 都不会串位；
+  - `core/file-ops.ts`：文件名校验（Windows 禁用字符、con/nul 等保留名、255 字节、结尾点）、
+    `wx` 独占创建、改名不覆盖、拒绝符号链接与根目录、删除只走 `shell.trashItem`；
+  - `ipc/search.ts` 与 `ipc/workspace.ts` 新增通道：`search:run`、`workspace:create`、
+    `workspace:rename`、`workspace:trash`、`workspace:reveal`，全部沿用根目录边界校验。
+- 渲染进程：
+  - 自绘一套文件类型图标（C++ / 头文件 / Python / Markdown / JSON / 图片 / 脚本 / 配置 /
+    文件夹），暗色与亮色主题各一套配色，标签页与文件树共用；
+  - 新侧栏「搜索」页：输入框 + Aa / 整词开关，结果显示「N 处匹配 · N 个文件 · N ms」，
+    按文件分组、关键字高亮，点结果打开文件并定位到行；用序号丢弃过期响应；
+  - 文件树右键菜单：新建文件 / 新建文件夹（点目录建在里面，点空白建在根）、重命名、
+    删除（回收站）、在资源管理器中显示；`EntryPrompt` 弹窗内联校验错误；
+  - 改名会同步迁移已打开文档、标签、活动标签与恢复光标；删除前若有脏标签会先确认，
+    删完关闭受影响标签并刷新树；
+  - 侧栏三个页签 + 图标化「打开」按钮，窄宽度下页签区可横向滚动，不再被挤掉。
+- 移植时修掉草稿里的三处真问题：
+  - `text.indexOf(10)` 找的是字符 "10" 而不是换行，行号/预览全部错位；
+  - smart case 折叠时把字符码拼进字符串，大写字母之后的关键字再也搜不到；
+  - 每个文件按满额上限发结果，跨文件累计会超出总上限（26 > 25）。
+- 验证：
+  - `npm run typecheck` 0 error；`npm test` 127 passed / 7 skipped，新增 search 19 项、
+    file-ops 全套（含 `kind` 非法值、重名、保留名、符号链接拒绝）；
+  - `npm run build` 通过；`node scripts/smoke.mjs` PASSED，新增搜索/右键步骤：
+    搜 `twoSum` 得 3 处、点结果跳到第 6 行、右键菜单渲染，截图 `out/smoke-search.png`、
+    `out/smoke-tree-menu.png`。

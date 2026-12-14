@@ -5,6 +5,7 @@ import { registerWorkspaceIpc, openWorkspace, stopWorkspaceWatcher } from './ipc
 import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
+import { registerSearchIpc } from './ipc/search'
 import { registerSyncIpc } from './ipc/sync'
 import { registerLspIpc, disposeLsp } from './ipc/lsp'
 import { registerUpdateIpc } from './ipc/update'
@@ -517,6 +518,88 @@ function runSmokeTest(win: BrowserWindow): void {
           if (!created) rendererError ??= '创建题解文件失败'
         }
 
+        // 全工作区搜索 + 文件树右键菜单：真跑一次 IPC 往返，确认界面接的是主进程
+        if (process.env['ALGO_SMOKE_SEARCH'] === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          console.log('[smoke] step: 全工作区搜索')
+          const switched = await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '搜索'); if (!b) return false; b.click(); return true })()`
+          )
+          if (!switched) rendererError ??= '搜索标签没有渲染'
+          await sleep(400)
+          const typed = await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('.search-input')
+            if (!el) return false
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+            setter.call(el, 'twoSum')
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            const go = document.querySelector('.search-go')
+            if (!go) return false
+            go.click()
+            return true
+          })()`)
+          if (!typed) rendererError ??= '搜索输入框没有渲染'
+
+          let hits = 0
+          for (let i = 0; i < 30 && hits === 0; i++) {
+            await sleep(200)
+            hits = (await wc.executeJavaScript(
+              `document.querySelectorAll('.search-hit').length`
+            )) as number
+          }
+          console.log(`[smoke] 搜索结果: ${hits}`)
+          if (hits === 0) rendererError ??= '全工作区搜索没有结果'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-search.png'))
+          console.log('[smoke] captured out/smoke-search.png')
+
+          const jumped = await wc.executeJavaScript(`(() => {
+            const hit = document.querySelector('.search-hit')
+            if (!hit) return ''
+            hit.click()
+            return true
+          })()`)
+          await sleep(500)
+          const searchTab = await wc.executeJavaScript(
+            `document.querySelector('.tab.is-active')?.getAttribute('data-tab') ?? ''`
+          )
+          const searchCursor = (await wc.executeJavaScript('window.__algoCursor ?? null')) as {
+            line: number
+          } | null
+          console.log(
+            `[smoke] 搜索跳转: ${Boolean(jumped)} -> ${searchTab} @ ${searchCursor?.line ?? '?'}`
+          )
+          if (!searchTab) rendererError ??= '点击搜索结果没有打开文件'
+          if (!searchCursor || searchCursor.line < 2) {
+            rendererError ??= '点击搜索结果没有跳到对应行'
+          }
+
+          // 回到文件树，右键一个文件，确认菜单渲染出来
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '文件'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(300)
+          const dispatched = await wc.executeJavaScript(`(() => {
+            const row = document.querySelector('[data-type="file"]')
+            if (!row) return false
+            row.dispatchEvent(new MouseEvent('contextmenu', {
+              bubbles: true, cancelable: true, clientX: 120, clientY: 220
+            }))
+            return true
+          })()`)
+          await sleep(300)
+          const menu = (await wc.executeJavaScript(
+            `Boolean(document.querySelector('.tree-menu'))`
+          )) as boolean
+          console.log(`[smoke] 文件树右键菜单: ${dispatched && menu}`)
+          if (!dispatched || !menu) rendererError ??= '文件树右键菜单没有渲染'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-tree-menu.png'))
+          console.log('[smoke] captured out/smoke-tree-menu.png')
+          await wc.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
+          )
+          await sleep(200)
+        }
+
         if (process.env['ALGO_SMOKE_RUN'] === '1') {
           const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
           // 题库那一步把侧栏切走了，跑之前先切回文件树
@@ -723,6 +806,7 @@ if (!gotLock) {
     registerSessionIpc()
     registerRunnerIpc()
     registerOjIpc()
+    registerSearchIpc()
     registerSyncIpc()
     registerLspIpc()
     registerUpdateIpc()

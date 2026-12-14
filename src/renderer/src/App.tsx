@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Editor from './editor/Editor'
 import FileTree from './components/FileTree'
 import Tabs from './components/Tabs'
+import Icon from './components/Icon'
 import Palette, { type PaletteItem } from './components/Palette'
 import RunPanel from './components/RunPanel'
 import ProblemPanel from './components/ProblemPanel'
+import SearchPanel from './components/SearchPanel'
+import EntryPrompt from './components/EntryPrompt'
 import SyncPanel from './components/SyncPanel'
 import LspPanel from './components/LspPanel'
 import UpdatePanel from './components/UpdatePanel'
@@ -26,12 +29,16 @@ import {
   SIDEBAR_MIN
 } from './theme/themes'
 import { detectLanguage, LANGUAGE_LABEL, toRunnerLang } from './utils/language'
-import { basename } from './utils/path'
+import { basename, joinPath } from './utils/path'
 import type { LspLocation, LspStatus } from '../../shared/lsp'
 import type { UpdateStatus } from '../../shared/update'
 import type { TreeNode } from './types'
 
 type PaletteMode = 'command' | 'file' | null
+
+type PromptState =
+  | { mode: 'create'; kind: 'file' | 'dir'; parent: TreeNode | null }
+  | { mode: 'rename'; node: TreeNode }
 
 const SYNC_LABEL: Record<string, string> = {
   disabled: '未同步',
@@ -54,7 +61,7 @@ function CursorPosition() {
   const line = useCursor((s) => s.line)
   const column = useCursor((s) => s.column)
   return (
-    <span>
+    <span className="status-item is-muted">
       Ln {line}, Col {column}
     </span>
   )
@@ -85,7 +92,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [palette, setPalette] = useState<PaletteMode>(null)
-  const [side, setSide] = useState<'files' | 'oj'>('files')
+  const [side, setSide] = useState<'files' | 'search' | 'oj'>('files')
+  const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [themeOpen, setThemeOpen] = useState(false)
 
   const sidebarWidth = useUi((s) => s.sidebarWidth)
@@ -200,6 +208,87 @@ export default function App() {
     },
     [activate, openTab, setRestoreCursor]
   )
+
+  const openSearchHit = useCallback(
+    async (path: string, line: number, column: number) => {
+      const state = useWorkspace.getState()
+      if (!state.tabs.some((tab) => tab.path === path)) {
+        try {
+          const file = await window.api.readFile(path)
+          openTab(file.path, basename(file.path), file.content)
+        } catch (e) {
+          setError(`无法打开搜索到的文件：${e instanceof Error ? e.message : String(e)}`)
+          return
+        }
+      }
+      activate(path)
+      setRestoreCursor({ path, line, column })
+    },
+    [activate, openTab, setRestoreCursor]
+  )
+
+  const submitEntry = useCallback(
+    async (value: string) => {
+      if (!prompt) return
+      if (prompt.mode === 'create') {
+        const parent = prompt.parent?.path ?? root
+        if (!parent) throw new Error('先打开一个目录')
+        const target = joinPath(parent, value)
+        const res = await window.api.createEntry(target, prompt.kind)
+        setPrompt(null)
+        void useWorkspace.getState().refreshTree()
+        if (prompt.kind === 'file') {
+          openTab(res.path, value, '')
+          notify('已新建文件')
+        } else {
+          notify('已新建文件夹')
+        }
+      } else {
+        const res = await window.api.renameEntry(prompt.node.path, value)
+        useWorkspace.getState().renamePath(res.from, res.to, value)
+        setPrompt(null)
+        void useWorkspace.getState().refreshTree()
+        notify('已重命名')
+      }
+      setError(null)
+    },
+    [notify, openTab, prompt, root]
+  )
+
+  const trashNode = useCallback(
+    async (node: TreeNode) => {
+      const state = useWorkspace.getState()
+      const inside = (path: string): boolean =>
+        path === node.path ||
+        path.startsWith(`${node.path}/`) ||
+        path.startsWith(`${node.path}\\`)
+      const affected = state.tabs.filter((tab) => inside(tab.path))
+      if (affected.some((tab) => tab.dirty)) {
+        const names = affected
+          .filter((tab) => tab.dirty)
+          .map((tab) => tab.name)
+          .join('、')
+        if (!window.confirm(`${names} 有未保存的修改，删除后就找不回来了。仍要移进回收站？`)) return
+      }
+      if (!window.confirm(`把「${node.name}」移进回收站？`)) return
+      try {
+        await window.api.trashEntry(node.path)
+        for (const tab of affected) useWorkspace.getState().closeTab(tab.path)
+        void useWorkspace.getState().refreshTree()
+        setError(null)
+        notify('已移进回收站')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [notify]
+  )
+
+  const revealNode = useCallback((node: TreeNode) => {
+    void window.api.revealEntry(node.path).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : String(e))
+    })
+  }, [])
 
   const closeTabWithGuard = useCallback(
     (path: string) => {
@@ -480,6 +569,9 @@ export default function App() {
       } else if (key === 'w') {
         e.preventDefault()
         if (activePath) closeTabWithGuard(activePath)
+      } else if (key === 'f' && e.shiftKey) {
+        e.preventDefault()
+        setSide('search')
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -513,24 +605,40 @@ export default function App() {
               className={`side-tab${side === 'files' ? ' is-active' : ''}`}
               onClick={() => setSide('files')}
             >
-              文件
+              <Icon kind="folder" size={13} />
+              <span>文件</span>
+            </button>
+            <button
+              className={`side-tab${side === 'search' ? ' is-active' : ''}`}
+              onClick={() => setSide('search')}
+              title="在工作区中搜索 (Ctrl+Shift+F)"
+            >
+              <Icon kind="search" size={13} />
+              <span>搜索</span>
             </button>
             <button
               className={`side-tab${side === 'oj' ? ' is-active' : ''}`}
               onClick={() => setSide('oj')}
             >
-              题库
+              <Icon kind="book" size={13} />
+              <span>题库</span>
             </button>
             <span className="side-tabs-spacer" />
             <button
-              className="ghost-btn"
+              className="ghost-btn icon-btn"
               onClick={() => void useWorkspace.getState().refreshTree()}
               title="刷新文件树"
+              aria-label="刷新文件树"
             >
-              ⟳
+              <Icon kind="refresh" size={13} />
             </button>
-            <button className="ghost-btn" onClick={() => void openFolder()} title="Ctrl+O">
-              打开
+            <button
+              className="ghost-btn icon-btn"
+              onClick={() => void openFolder()}
+              title="打开目录 (Ctrl+O)"
+              aria-label="打开目录"
+            >
+              <Icon kind="folder-open" size={13} />
             </button>
           </div>
           {side === 'files' ? (
@@ -541,6 +649,12 @@ export default function App() {
                 rootName={rootName ?? ''}
                 currentPath={activePath}
                 onOpen={openFile}
+                actions={{
+                  onCreate: (parent, kind) => setPrompt({ mode: 'create', kind, parent }),
+                  onRename: (node) => setPrompt({ mode: 'rename', node }),
+                  onTrash: (node) => void trashNode(node),
+                  onReveal: revealNode
+                }}
               />
             ) : (
               <div className="sidebar-empty">
@@ -550,6 +664,12 @@ export default function App() {
                 </button>
               </div>
             )
+          ) : side === 'search' ? (
+            <SearchPanel
+              key={rootName ?? ''}
+              rootName={rootName}
+              onOpen={(path, line, column) => void openSearchHit(path, line, column)}
+            />
           ) : (
             <ProblemPanel />
           )}
@@ -581,7 +701,8 @@ export default function App() {
               onClick={() => void runActive()}
               data-testid="run-inline"
             >
-              ▶ 运行
+              <Icon kind="play" size={12} />
+              <span>运行</span>
             </button>
           </div>
           <Editor
@@ -621,7 +742,7 @@ export default function App() {
         <span className="status-right">
           {showUpdateBadge && (
             <button
-              className={`sync-badge update-badge is-${updateState}`}
+              className={`status-item sync-badge update-badge is-${updateState}`}
               title={updateStatus?.message ?? '更新'}
               onClick={() => setUpdateOpen(true)}
               data-testid="update-badge"
@@ -630,7 +751,7 @@ export default function App() {
             </button>
           )}
           <button
-            className="sync-badge theme-badge"
+            className="status-item sync-badge theme-badge"
             title="主题、强调色与布局"
             onClick={() => setThemeOpen(true)}
             data-testid="theme-badge"
@@ -638,7 +759,7 @@ export default function App() {
             外观
           </button>
           <button
-            className={`sync-badge lsp-badge is-${lspState}`}
+            className={`status-item sync-badge lsp-badge is-${lspState}`}
             title={lspTitle}
             onClick={() => setLspOpen(true)}
             data-testid="lsp-badge"
@@ -646,17 +767,17 @@ export default function App() {
             LSP
           </button>
           <button
-            className={`sync-badge is-${syncStatus?.state ?? 'disabled'}`}
+            className={`status-item sync-badge is-${syncStatus?.state ?? 'disabled'}`}
             title={syncStatus?.message ?? '同步未配置'}
             onClick={() => setSyncOpen(true)}
             data-testid="sync-badge"
           >
             {SYNC_LABEL[syncStatus?.state ?? 'disabled']}
           </button>
-          <span>{tabs.length} 个标签</span>
-          <span>{language}</span>
+          <span className="status-item is-muted">{tabs.length} 个标签</span>
+          <span className="status-item is-muted">{language}</span>
           <CursorPosition />
-          <span>UTF-8</span>
+          <span className="status-item is-muted">UTF-8</span>
         </span>
       </footer>
 
@@ -678,6 +799,22 @@ export default function App() {
         emptyText={tree.length ? '没有匹配的文件' : '先打开一个目录'}
         onClose={() => setPalette(null)}
       />
+
+      {prompt ? (
+        <EntryPrompt
+          title={
+            prompt.mode === 'create'
+              ? prompt.kind === 'file'
+                ? '新建文件'
+                : '新建文件夹'
+              : '重命名'
+          }
+          initial={prompt.mode === 'rename' ? prompt.node.name : ''}
+          confirmLabel={prompt.mode === 'create' ? '创建' : '改名'}
+          onSubmit={submitEntry}
+          onCancel={() => setPrompt(null)}
+        />
+      ) : null}
 
       {toast ? <div className="toast">{toast}</div> : null}
     </div>

@@ -57,6 +57,20 @@ export function closeDocument(path: string): void {
   documents.delete(path)
 }
 
+/** 文件或目录改名后把正文和保存基线一起搬到新路径：未保存的修改不会丢 */
+export function moveDocumentUnder(from: string, to: string): void {
+  for (const [path, entry] of Array.from(documents)) {
+    if (path === from) {
+      documents.delete(path)
+      documents.set(to, entry)
+    } else if (path.startsWith(`${from}/`) || path.startsWith(`${from}\\`)) {
+      const next = to + path.slice(from.length)
+      documents.delete(path)
+      documents.set(next, entry)
+    }
+  }
+}
+
 export function clearDocuments(): void {
   documents.clear()
 }

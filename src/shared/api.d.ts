@@ -10,6 +10,7 @@ import type {
   LspSyncRequest
 } from './lsp'
 import type { UpdateStatus } from './update'
+import type { SearchOutcome, SearchQuery } from './search'
 
 export interface TreeNode {
   name: string
@@ -130,6 +131,11 @@ declare global {
       readFile: (target: string) => Promise<FileContent>
       writeFile: (target: string, content: string) => Promise<SaveResult>
       getRoot: () => Promise<string | null>
+      createEntry: (target: string, kind: 'file' | 'dir') => Promise<{ path: string }>
+      renameEntry: (target: string, name: string) => Promise<{ from: string; to: string }>
+      trashEntry: (target: string) => Promise<{ path: string }>
+      revealEntry: (target: string) => Promise<void>
+      searchRun: (query: SearchQuery) => Promise<SearchOutcome>
       onTreeChanged: (handler: () => void) => () => void
       loadSession: () => Promise<SessionData | null>
       saveSession: (data: SessionData) => Promise<void>
