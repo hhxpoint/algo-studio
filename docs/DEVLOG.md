@@ -404,3 +404,21 @@
     继续后退出码 0、输出 7 → 关闭面板恢复；PASSED；
   - README 增加调试章节、gdb 内置说明与截图 docs/screenshot-debug.png。
 - 改动只进入 main，尚未打 tag / 发版（暖色视觉改版也还在 main 上等一起发）。
+
+## 2026-12-16 · v0.4.0 发布（暖色视觉 + 调试）
+
+- 版本号 0.3.1 → 0.4.0（package.json 与 lock 同步）；README（状态、截图、调试章节、工具链）、
+  SECURITY（哈希表）、发版说明 docs/releases/v0.4.0.md 一并更新。
+- 本地出包（Windows x64，Node 24.22.1，electron-builder 26.18.0，未签名）：
+  - `Algo-Studio-0.4.0-x64.exe` 230,868,529 B，
+    SHA256 `4217fb38a7702e3eb046ad1e4e0d5e6a3abba9c7a0f701a9b5e561f039e39888`；
+  - `Algo-Studio-0.4.0-portable.exe` 184,364,037 B，
+    SHA256 `7465f85e21e64096e013a9419f1b6495151e8afeb33a95ccd2e3776978bec230`；
+  - latest.yml 与 SHA256SUMS.txt 由 make-release-metadata.mjs 重新生成；
+  安装版比 v0.3.1 大约 8.5MB，增量来自内置的 gdb 与运行库。
+- 校验：
+  - win-unpacked 中 `Algo Studio.exe` ProductVersion 为 0.4.0.0；
+  - 7-Zip 列安装器：`resources/app.asar`、`resources/app-update.yml`、gdb.exe / libpython /
+    libgcc 等 gdb 运行库、api-ms-win-core-path 垫片，以及 mingw64 / python / clangd / pyright 全在包内。
+- 发布：打 v0.4.0 tag 并推送；Release 走「先建草稿 → 直连 curl 逐个传大资产 →
+  核对 digest → 发布为 Latest」，主安装包、便携版、latest.yml、blockmap、SHA256SUMS 五个资产。

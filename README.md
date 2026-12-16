@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-v0.3.1-2f6feb)
+![status](https://img.shields.io/badge/status-v0.4.0-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -50,12 +50,10 @@
 
 </details>
 
-> 状态：**v0.3.1「搜索与整理」已发布**。`Ctrl+Shift+F` 全工作区搜索并定位到行；
-> 文件树右键新建 / 重命名 / 回收站删除；标签页与文件树共用一套文件类型图标。
-> 流畅性仍保持 v0.3.0 的水准：打字不进 React 状态、C++ 编译按内容缓存、
-> 启动与文件树扫描并行；编译器和语言服务内置，下载后不配环境就能写题。
-> main 上已合入但尚未发版：暖色柔和风格的视觉改版（圆角卡片窗格、带纵深的按钮、5 套暖色主题），
-> 以及内置 C++ / Python 调试（断点、单步、变量）。
+> 状态：**v0.4.0「暖色与调试」已发布**。界面换成暖色柔和的圆角卡片窗格与带纵深的按钮；
+> 内置 C++（gdb 18.1）/ Python 调试：行断点、单步、变量面板，`F5` 开调，不用另装任何东西。
+> v0.3.1 的全工作区搜索与文件树整理、v0.3.0 的丝滑化（打字不进 React 状态、编译缓存、
+> 并行启动）全部保留；编译器和语言服务内置，下载后不配环境就能写题。
 
 ## 它要解决什么
 
