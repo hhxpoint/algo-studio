@@ -21,35 +21,35 @@ monaco.editor.defineTheme('algo-dark', {
   base: 'vs-dark',
   inherit: true,
   rules: [
-    { token: 'comment', foreground: '6b7280', fontStyle: 'italic' },
-    { token: 'keyword', foreground: 'c792ea' },
-    { token: 'string', foreground: 'c3e88d' },
-    { token: 'number', foreground: 'f78c6c' },
-    { token: 'type', foreground: '82aaff' },
-    { token: 'function', foreground: '82aaff' }
+    { token: 'comment', foreground: '948476', fontStyle: 'italic' },
+    { token: 'keyword', foreground: 'e0a3b5' },
+    { token: 'string', foreground: 'b4cd98' },
+    { token: 'number', foreground: 'eba174' },
+    { token: 'type', foreground: 'cfb6d9' },
+    { token: 'function', foreground: 'ecc08a' }
   ],
   colors: {
-    'editor.background': '#16181d',
-    'editor.foreground': '#d5d9e0',
-    'editorLineNumber.foreground': '#4a505c',
-    'editorLineNumber.activeForeground': '#9aa2b1',
-    'editor.lineHighlightBackground': '#1d2027',
-    'editor.selectionBackground': '#2f3a52',
-    'editorIndentGuide.background1': '#23262e',
-    'editorIndentGuide.activeBackground1': '#3a3f4b',
-    'editorCursor.foreground': '#7aa2f7',
-    'editorWidget.background': '#1b1e25',
-    'editorWidget.border': '#2b303a',
-    'editorGutter.background': '#16181d',
+    'editor.background': '#1c1714',
+    'editor.foreground': '#e9dfd2',
+    'editorLineNumber.foreground': '#75685c',
+    'editorLineNumber.activeForeground': '#b5a695',
+    'editor.lineHighlightBackground': '#241e19',
+    'editor.selectionBackground': '#5a4530',
+    'editorIndentGuide.background1': '#33291f',
+    'editorIndentGuide.activeBackground1': '#6b5847',
+    'editorCursor.foreground': '#e7b27c',
+    'editorWidget.background': '#241e19',
+    'editorWidget.border': '#3a2f25',
+    'editorGutter.background': '#1c1714',
     // 不显式给 minimap 底色时，它会画出一块惨白的方块
-    'minimap.background': '#16181d',
-    'minimapSlider.background': '#2c313b66',
-    'minimapSlider.hoverBackground': '#3a415066',
+    'minimap.background': '#1c1714',
+    'minimapSlider.background': '#4d3f3366',
+    'minimapSlider.hoverBackground': '#5a4a3d66',
     // vs-dark 默认匹配括号是墨绿底，在这个主题里显得脏
-    'editorBracketMatch.background': '#7aa2f71f',
-    'editorBracketMatch.border': '#7aa2f766',
-    'scrollbarSlider.background': '#2c313b80',
-    'scrollbarSlider.hoverBackground': '#3a415080'
+    'editorBracketMatch.background': '#e7b27c1f',
+    'editorBracketMatch.border': '#e7b27c66',
+    'scrollbarSlider.background': '#3a302880',
+    'scrollbarSlider.hoverBackground': '#4d3f3380'
   }
 })
 

@@ -22,11 +22,11 @@ function createWindow(): BrowserWindow {
     minWidth: 940,
     minHeight: 600,
     show: false,
-    backgroundColor: '#16181d',
+    backgroundColor: '#171310',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#16181d',
-      symbolColor: '#c3c7d1',
+      color: '#171310',
+      symbolColor: '#b5a695',
       height: 36
     },
     webPreferences: {
@@ -34,7 +34,10 @@ function createWindow(): BrowserWindow {
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      // 冒烟窗口是隐藏的：不关后台节流的话，隐藏窗口不推进 CSS 过渡，也不容易出帧，
+      // 截图会停在旧状态甚至等帧超时。产品窗口正常可见，不受影响。
+      backgroundThrottling: !isSmoke
     }
   })
 
@@ -142,6 +145,7 @@ function runSmokeTest(win: BrowserWindow): void {
   const wc = win.webContents as unknown as NodeJS.EventEmitter & {
     capturePage: () => Promise<{ toPNG: () => Buffer }>
     executeJavaScript: (code: string) => Promise<unknown>
+    insertCSS: (css: string) => Promise<string>
     debugger: { attach: (v: string) => void; detach: () => void; sendCommand: (m: string, p?: unknown) => Promise<unknown> }
   }
   let rendererError: string | null = null
@@ -177,13 +181,18 @@ function runSmokeTest(win: BrowserWindow): void {
     app.exit(code)
   }
   const watchdog = setTimeout(() => {
-    console.error('[smoke] 超过 120s 未完成，强制退出')
+    console.error('[smoke] 超过 180s 未完成，强制退出')
     finish(2)
-  }, 120_000)
+  }, 180_000)
 
   wc.once('did-finish-load', () => {
     setTimeout(() => {
       void (async () => {
+        // 隐藏窗口里 Chromium 不推进 CSS 过渡：计算样式和截图会停在过渡起点
+        // （例如侧签高亮还留在上一项）。只在冒烟里关掉 transition，动画保留用来正常出帧。
+        await wc
+          .insertCSS('*, *::before, *::after { transition: none !important; }')
+          .catch(() => {})
         // 让冒烟真正走一遍「点开若干个文件」，而不是只截一张空壳界面
         const clickCount = Number(process.env['ALGO_SMOKE_CLICK_FILES'] ?? '0')
         if (clickCount > 0) {
@@ -277,7 +286,7 @@ function runSmokeTest(win: BrowserWindow): void {
             `getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor`
           )) as string
           console.log(`[smoke] 亮色主题强调色: ${dawnAccent}，Monaco 底色: ${monacoBg}`)
-          if (monacoBg !== 'rgb(246, 247, 249)') {
+          if (monacoBg !== 'rgb(251, 247, 240)') {
             rendererError ??= `Monaco 没有跟随亮色主题（${monacoBg}）`
           }
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-theme.png'))
@@ -549,6 +558,11 @@ function runSmokeTest(win: BrowserWindow): void {
           }
           console.log(`[smoke] 搜索结果: ${hits}`)
           if (hits === 0) rendererError ??= '全工作区搜索没有结果'
+          const activeSideTab = (await wc.executeJavaScript(
+            `document.querySelector('.side-tab.is-active')?.textContent ?? ''`
+          )) as string
+          console.log(`[smoke] 搜索侧签高亮: ${activeSideTab || '(无)'}`)
+          if (activeSideTab !== '搜索') rendererError ??= '搜索面板的侧签高亮不对'
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-search.png'))
           console.log('[smoke] captured out/smoke-search.png')
 

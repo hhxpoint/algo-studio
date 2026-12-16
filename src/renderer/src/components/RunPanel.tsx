@@ -1,5 +1,6 @@
 import { useRun } from '../state/runStore'
 import { firstDifference, STATUS_LABEL, type RunStatus } from '../../../shared/judge'
+import Icon from './Icon'
 
 const STATUS_TONE: Record<RunStatus, string> = {
   AC: 'ok',
@@ -49,7 +50,12 @@ export default function RunPanel({ canRun, disabledReason, onRun, height }: Prop
           onClick={onRun}
           data-testid="run-button"
         >
-          {running ? '运行中…' : '运行'}
+          {running ? (
+            <span className="run-spinner" aria-hidden="true" />
+          ) : (
+            <Icon kind="play" size={12} />
+          )}
+          <span>{running ? '运行中…' : '运行'}</span>
         </button>
         <span className="runpanel-hint">Ctrl+Enter</span>
 
@@ -91,7 +97,8 @@ export default function RunPanel({ canRun, disabledReason, onRun, height }: Prop
             data-testid="run-stdin"
           />
           <label className="run-label" htmlFor="run-expected">
-            期望输出（留空则只运行，不判对错）
+            期望输出
+            <span className="run-label-hint">（留空则只运行，不判对错）</span>
           </label>
           <textarea
             id="run-expected"

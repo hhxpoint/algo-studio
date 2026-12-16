@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-v0.3.0-2f6feb)
+![status](https://img.shields.io/badge/status-v0.3.1-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -36,10 +36,18 @@
 
 </details>
 
+<details>
+<summary>全工作区搜索（Ctrl+Shift+F）</summary>
+
+![搜索](docs/screenshot-search.png)
+
+</details>
+
 > 状态：**v0.3.1「搜索与整理」已发布**。`Ctrl+Shift+F` 全工作区搜索并定位到行；
 > 文件树右键新建 / 重命名 / 回收站删除；标签页与文件树共用一套文件类型图标。
 > 流畅性仍保持 v0.3.0 的水准：打字不进 React 状态、C++ 编译按内容缓存、
 > 启动与文件树扫描并行；编译器和语言服务内置，下载后不配环境就能写题。
+> main 上已合入但尚未发版：暖色柔和风格的视觉改版（圆角卡片窗格、带纵深的按钮、5 套暖色主题）。
 
 ## 它要解决什么
 
@@ -48,7 +56,7 @@
 Algo Studio 把这一串收进一个窗口：
 
 - 左边题库，中间题面，右边代码，编译结果和样例对比在同屏
-- 文件树、编辑器、运行面板都能拖动调整；5 套主题和可自定义的强调色
+- 文件树、编辑器、运行面板都能拖动调整；5 套暖色主题和可自定义的强调色
 - `Ctrl+Shift+F` 全工作区搜索：点结果直接跳到行；文件树右键新建、重命名、移到回收站
 - 每题一个目录，题面、代码、元信息、通过状态一起落盘
 - 后台定时 commit + push 到你的 GitHub，换台电脑接着刷
@@ -145,9 +153,10 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 状态栏右侧「外观」打开设置：
 
+- **暖色「纸与灯」质感**：窗格是带细边、顶部高光与柔和投影的圆角卡片，按钮有渐变与可按压的纵深，整体偏暖、柔和；
 - **可拖拽分栏**：文件树宽度、运行面板高度都能拖；双击分隔线恢复默认，方向键可微调（Shift 加速），尺寸会记住；
-- **5 套主题**：深海、石墨、北境、玫瑰暮色、晨光（亮色）；
-- **强调色**：跟随主题，或从 8 种预设里选，也可以直接用取色器自定义；
+- **5 套暖色主题**：暖夜（默认）、摩卡、雾松、玫瑰暮色、晨光（亮色）；
+- **强调色**：跟随主题，或从 8 种预设里选（琥珀 / 蜂蜜 / 焦糖 / 陶土 / 珊瑚 / 玫瑰 / 鼠尾草 / 梅子），也可以直接用取色器自定义；
 - 界面和 Monaco 代码高亮同步换色。
 
 ## 语言服务

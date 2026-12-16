@@ -586,7 +586,20 @@ export default function App() {
     <div className="app">
       <header className="titlebar">
         <div className="brand">
-          Algo<span>Studio</span>
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M3.6 12.6 8 3.4l4.4 9.2M5.6 9.4h4.8"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <span className="brand-name">
+            Algo<span className="brand-accent"> Studio</span>
+          </span>
         </div>
         <div className="titlebar-file">
           {active ? active.name : ''}
