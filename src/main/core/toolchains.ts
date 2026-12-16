@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 
 /**
  * 安装包内置的工具链目录。
@@ -41,6 +41,24 @@ export function bundledClangd(): string | null {
 /** pyright 的 LSP 入口是 JS，由 Electron 以 Node 模式启动 */
 export function bundledPyrightServer(): string | null {
   return existing(toolchainRoot(), join('pyright', 'langserver.index.js'))
+}
+
+/** C++ 调试用的 gdb；内置优先，其次系统 PATH 里找 gdb.exe */
+export function findGdb(): string | null {
+  const bundled = existing(toolchainRoot(), join('gdb', 'bin', 'gdb.exe'))
+  if (bundled) return bundled
+  const pathValue = process.env['Path'] ?? process.env['PATH'] ?? ''
+  const exe = process.platform === 'win32' ? 'gdb.exe' : 'gdb'
+  for (const dir of pathValue.split(delimiter)) {
+    if (!dir) continue
+    const candidate = join(dir, exe)
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+export function gdbBinDir(gdbPath: string): string {
+  return dirname(gdbPath)
 }
 
 export function toolchainBinDirs(): string[] {

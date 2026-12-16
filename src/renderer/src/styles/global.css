@@ -2621,3 +2621,154 @@ body.is-resizing-row * {
   gap: 8px;
   margin-top: 16px;
 }
+
+/* ---------- 调试 ---------- */
+.debug-btn {
+  height: 30px;
+  padding: 0 12px;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.debug-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--text-strong);
+}
+
+.debug-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.debug-ctl {
+  height: 26px;
+  padding: 0 8px;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.debug-ctl:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.debug-ctl-primary {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--text-strong);
+}
+
+.debug-ctl-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--text-strong);
+}
+
+.debug-ctl-stop {
+  color: var(--red);
+}
+
+.debug-ctl-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+.debug-pane {
+  flex: 0 1 46%;
+  min-height: 70px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.debug-vars-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--text-dim);
+}
+
+.debug-vars-meta {
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-faint);
+}
+
+.debug-vars {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 88%, var(--bg-elevated));
+  box-shadow: var(--well-shadow);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  user-select: text;
+}
+
+.debug-var {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.debug-var-name {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--accent) 82%, var(--text));
+}
+
+.debug-var-value {
+  min-width: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.debug-empty {
+  color: var(--text-faint);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+}
+
+/* Monaco 里的断点圆点与当前执行行 */
+.monaco-editor .glyph-margin {
+  cursor: pointer;
+}
+
+.monaco-editor .debug-bp {
+  background: radial-gradient(circle at 50% 50%, var(--red) 0 4.5px, transparent 5px);
+}
+
+.monaco-editor .debug-line {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.monaco-editor .debug-line-glyph {
+  border-left: 3px solid var(--accent);
+}

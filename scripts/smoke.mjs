@@ -43,6 +43,13 @@ int main() {
     v.pu
 }
 `,
+  'debug.py': `def add(a, b):
+    s = a + b
+    return s
+
+x, y = map(int, input().split())
+print(add(x, y))
+`,
   'other.cpp': 'int helper() { return 1; }\n',
   'leetcode/0001-two-sum/README.md': '# 1. 两数之和\n\n给定一个整数数组 nums 和一个整数目标值 target。\n',
   'luogu/P1001/solution.py': 'a, b = map(int, input().split())\nprint(a + b)\n'
@@ -68,6 +75,7 @@ const env = {
   ALGO_SMOKE_RUN: process.env.ALGO_SMOKE_RUN ?? '1',
   ALGO_SMOKE_OJ: process.env.ALGO_SMOKE_OJ ?? '1',
   ALGO_SMOKE_SEARCH: process.env.ALGO_SMOKE_SEARCH ?? '1',
+  ALGO_SMOKE_DEBUG: process.env.ALGO_SMOKE_DEBUG ?? '1',
   ALGO_SMOKE_SYNC: process.env.ALGO_SMOKE_SYNC ?? '1',
   ALGO_SMOKE_LSP: process.env.ALGO_SMOKE_LSP ?? '1',
   ALGO_SMOKE_IME: process.env.ALGO_SMOKE_IME ?? '1',

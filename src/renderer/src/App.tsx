@@ -21,6 +21,7 @@ import { useSync } from './state/syncStore'
 import { useLsp } from './state/lspStore'
 import { useUpdate } from './state/updateStore'
 import { useUi } from './state/uiStore'
+import { useDebug } from './state/debugStore'
 import {
   DEFAULT_LAYOUT,
   RUN_MAX,
@@ -312,6 +313,18 @@ export default function App() {
         : !toolchain.available
           ? (toolchain.hint ?? '没有找到可用的编译器')
           : null
+  const canDebug = Boolean(
+    active && (runnerLang === 'cpp' || runnerLang === 'python') && toolchain?.available
+  )
+  const debugDisabledReason = !active
+    ? '先打开一个文件'
+    : runnerLang !== 'cpp' && runnerLang !== 'python'
+      ? '目前只支持调试 C++ 和 Python 文件'
+      : !toolchain
+        ? '工具链还在探测'
+        : !toolchain.available
+          ? (toolchain.hint ?? '没有找到可用的编译器')
+          : null
 
   const runActive = useCallback(async () => {
     const state = useWorkspace.getState()
@@ -319,6 +332,9 @@ export default function App() {
     const run = useRun.getState()
     run.setOpen(true)
     if (!tab) return
+    if (useDebug.getState().snapshot.active) {
+      await window.api.debugStop().catch(() => {})
+    }
 
     const lang = toRunnerLang(detectLanguage(tab.path))
     if (!lang) {
@@ -347,6 +363,52 @@ export default function App() {
       run.setError(e instanceof Error ? e.message : String(e))
     } finally {
       run.setRunning(false)
+    }
+  }, [])
+
+  const startDebug = useCallback(async () => {
+    const state = useWorkspace.getState()
+    const tab = state.tabs.find((t) => t.path === state.activePath)
+    const run = useRun.getState()
+    run.setOpen(true)
+    if (!tab) return
+    const lang = toRunnerLang(detectLanguage(tab.path))
+    if (lang !== 'cpp' && lang !== 'python') {
+      run.setError('目前支持调试 C++ 和 Python 文件')
+      return
+    }
+    try {
+      // 调试读的是磁盘上的源文件，先落盘
+      if (isDocumentDirty(tab.path)) {
+        const content = documentText(tab.path) ?? ''
+        await window.api.writeFile(tab.path, content)
+        useWorkspace.getState().markSaved(tab.path, content)
+      }
+      await window.api.debugStart({
+        file: tab.path,
+        lang,
+        stdin: run.stdin,
+        breakpoints: useDebug.getState().breakpoints[tab.path] ?? []
+      })
+    } catch (e) {
+      run.setError(`无法开始调试：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .debugState()
+      .then((snapshot) => {
+        if (alive) useDebug.getState().setSnapshot(snapshot)
+      })
+      .catch(() => {})
+    const off = window.api.onDebugState((snapshot) => {
+      useDebug.getState().setSnapshot(snapshot)
+    })
+    return () => {
+      alive = false
+      off()
     }
   }, [])
 
@@ -493,6 +555,13 @@ export default function App() {
       { id: 'open-folder', label: '打开目录…', hint: 'Ctrl+O', run: () => void openFolder() },
       { id: 'save', label: '保存当前文件', hint: 'Ctrl+S', run: () => void save() },
       { id: 'run', label: '运行当前文件', hint: 'Ctrl+Enter', run: () => void runActive() },
+      { id: 'debug', label: '调试当前文件', hint: 'F5', run: () => void startDebug() },
+      {
+        id: 'debug-stop',
+        label: '停止调试',
+        hint: 'Shift+F5',
+        run: () => void window.api.debugStop().catch(() => {})
+      },
       {
         id: 'toggle-run',
         label: runOpen ? '收起运行面板' : '展开运行面板',
@@ -534,7 +603,8 @@ export default function App() {
       runOpen,
       save,
       setLspOpen,
-      setUpdateOpen
+      setUpdateOpen,
+      startDebug
     ]
   )
 
@@ -552,7 +622,26 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
-      if (!mod) return
+      if (!mod) {
+        if (e.key === 'F5') {
+          e.preventDefault()
+          const status = useDebug.getState().snapshot.status
+          if (e.shiftKey) {
+            void window.api.debugStop().catch(() => {})
+          } else if (status === 'paused') {
+            void window.api.debugCommand('continue').catch(() => {})
+          } else if (status !== 'starting' && status !== 'running') {
+            void startDebug()
+          }
+        } else if (e.key === 'F10' && useDebug.getState().snapshot.status === 'paused') {
+          e.preventDefault()
+          void window.api.debugCommand('next').catch(() => {})
+        } else if (e.key === 'F11' && useDebug.getState().snapshot.status === 'paused') {
+          e.preventDefault()
+          void window.api.debugCommand('step').catch(() => {})
+        }
+        return
+      }
       const key = e.key.toLowerCase()
       if (key === 'enter') {
         e.preventDefault()
@@ -576,7 +665,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activePath, closeTabWithGuard, openFolder, runActive])
+  }, [activePath, closeTabWithGuard, openFolder, runActive, startDebug])
 
   const language = active ? LANGUAGE_LABEL[detectLanguage(active.path)] ?? '纯文本' : ''
   const relPath = active && root ? active.path.slice(root.length + 1) : ''
@@ -743,6 +832,9 @@ export default function App() {
             canRun={canRun}
             disabledReason={disabledReason}
             onRun={() => void runActive()}
+            canDebug={canDebug}
+            debugDisabledReason={debugDisabledReason}
+            onDebug={() => void startDebug()}
             height={runHeight}
           />
         </main>

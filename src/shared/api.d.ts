@@ -11,6 +11,7 @@ import type {
 } from './lsp'
 import type { UpdateStatus } from './update'
 import type { SearchOutcome, SearchQuery } from './search'
+import type { DebugCommand, DebugSnapshot, DebugStartRequest } from './debug'
 
 export interface TreeNode {
   name: string
@@ -142,6 +143,12 @@ declare global {
       setWindowChrome: (chrome: { background: string; symbol: string }) => Promise<void>
       detectToolchains: () => Promise<ToolchainInfo[]>
       runProgram: (req: RunRequest) => Promise<RunResult>
+      debugState: () => Promise<DebugSnapshot>
+      debugStart: (req: DebugStartRequest) => Promise<DebugSnapshot>
+      debugCommand: (command: DebugCommand) => Promise<void>
+      debugSetBreakpoints: (lines: number[]) => Promise<void>
+      debugStop: () => Promise<void>
+      onDebugState: (handler: (snapshot: DebugSnapshot) => void) => () => void
       ojSearch: (oj: OjId, keyword: string) => Promise<ProblemBrief[]>
       ojFetch: (oj: OjId, id: string) => Promise<ProblemDetail>
       ojCreate: (oj: OjId, id: string) => Promise<CreateProblemResult>

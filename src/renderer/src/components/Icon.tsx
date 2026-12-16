@@ -12,7 +12,18 @@ export type FileKind =
   | 'config'
   | 'file'
 
-export type UiKind = 'folder' | 'folder-open' | 'book' | 'refresh' | 'play' | 'search'
+export type UiKind =
+  | 'folder'
+  | 'folder-open'
+  | 'book'
+  | 'refresh'
+  | 'play'
+  | 'search'
+  | 'bug'
+  | 'stop'
+  | 'step-over'
+  | 'step-in'
+  | 'step-out'
 export type IconKind = FileKind | UiKind
 
 const KIND_BY_EXT: Record<string, FileKind> = {
@@ -183,6 +194,44 @@ function glyph(kind: IconKind): ReactNode {
         <g {...STROKE}>
           <circle cx="7.1" cy="7.1" r="3.7" />
           <path d="m10.1 10.1 3.2 3.2" />
+        </g>
+      )
+    case 'bug':
+      return (
+        <g {...STROKE}>
+          <ellipse cx="8" cy="8.9" rx="3.1" ry="3.9" fill="currentColor" fillOpacity="0.14" />
+          <path d="M8 5V3.1M6 5.3 5 3.7M10 5.3l1-1.6" />
+          <path d="M4.9 8H2.7M11.1 8h2.2M4.9 10.6l-2 1.2M11.1 10.6l2 1.2M5.6 12.1 4.8 13.6M10.4 12.1l.8 1.5" />
+        </g>
+      )
+    case 'stop':
+      return (
+        <g {...STROKE}>
+          <rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.8" fill="currentColor" />
+        </g>
+      )
+    case 'step-over':
+      return (
+        <g {...STROKE}>
+          <path d="M2.9 10.1c0-3.4 2.5-5 5.2-5h4.1" />
+          <path d="m9.8 2.7 2.4 2.4-2.4 2.4" />
+          <circle cx="4.4" cy="12" r="1.35" fill="currentColor" stroke="none" />
+        </g>
+      )
+    case 'step-in':
+      return (
+        <g {...STROKE}>
+          <path d="M8 2.6v7.1" />
+          <path d="m5.2 7.3 2.8 2.8 2.8-2.8" />
+          <circle cx="8" cy="12.8" r="1.35" fill="currentColor" stroke="none" />
+        </g>
+      )
+    case 'step-out':
+      return (
+        <g {...STROKE}>
+          <path d="M8 11.2V4.1" />
+          <path d="m5.2 6.5 2.8-2.8 2.8 2.8" />
+          <circle cx="8" cy="13" r="1.2" fill="currentColor" stroke="none" />
         </g>
       )
     default:

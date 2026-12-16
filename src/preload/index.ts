@@ -25,6 +25,16 @@ const api = {
   setWindowChrome: (chrome: unknown) => ipcRenderer.invoke('ui:window-chrome', chrome),
   detectToolchains: () => ipcRenderer.invoke('runner:toolchains'),
   runProgram: (req: unknown) => ipcRenderer.invoke('runner:run', req),
+  debugState: () => ipcRenderer.invoke('debug:state'),
+  debugStart: (req: unknown) => ipcRenderer.invoke('debug:start', req),
+  debugCommand: (command: string) => ipcRenderer.invoke('debug:command', command),
+  debugSetBreakpoints: (lines: number[]) => ipcRenderer.invoke('debug:set-breakpoints', lines),
+  debugStop: () => ipcRenderer.invoke('debug:stop'),
+  onDebugState: (handler: (snapshot: unknown) => void) => {
+    const listener = (_event: unknown, snapshot: unknown): void => handler(snapshot)
+    ipcRenderer.on('debug:state', listener)
+    return () => ipcRenderer.removeListener('debug:state', listener)
+  },
   ojSearch: (oj: string, keyword: string) => ipcRenderer.invoke('oj:search', oj, keyword),
   ojFetch: (oj: string, id: string) => ipcRenderer.invoke('oj:fetch', oj, id),
   ojCreate: (oj: string, id: string) => ipcRenderer.invoke('oj:create', oj, id),

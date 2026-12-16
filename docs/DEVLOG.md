@@ -366,3 +366,41 @@
 - 验证：typecheck 0 error；npm test 127 passed / 7 skipped；build 通过；smoke PASSED。
   冒烟截图刷新到 out/，并更新 docs/screenshot-*.png 与 README。
 - 改动只进入 main，尚未打 tag / 发版。
+
+## 2026-12-16 · 调试：内置 gdb（C++）与 Python trace 调试
+
+- 目标：给「运行 → 看结果」再加一层「看过程」：行断点、单步、变量，开箱即用不配环境。
+- 内置 gdb（C++）：
+  - 从 MSYS2 mingw64 仓库（清华/中科大镜像）取 gdb 18.1 及运行所需 18 个 DLL，
+    只保留 gdb.exe + DLL，共 25MB，放进 vendor/toolchains/gdb；
+  - libpython3.14.dll 依赖的 api-ms-win-core-path-l1-1-0.dll 在部分精简 Windows 上缺失，
+    项目自带一个 4KB 转发垫片（scripts/assets，转发到 kernelbase 的 PathCch*）；
+  - fetch-toolchains.mjs 新增 fetchGdb：固化每个包的 sha256，用 Windows 自带 bsdtar 解 zst，
+    只抽需要的文件；两个镜像互为兜底；已实测从零重建通过。
+- 调试核心（src/main/core/debug，不依赖 electron，可直接单测）：
+  - py-harness.ts + python-session.ts：Python 用 sys.settrace 自己实现断点 / 单步 / 进入 /
+    跳出；调试命令走独立的本地 TCP JSON 行协议，用户程序照常吃 stdin / 写 stdout，
+    不和 pdb 抢输入；无断点时停在第 1 行（entry）；
+  - gdb-mi.ts + gdb-session.ts：自写最小 MI 解析器；g++ `-g -O0` 编译到带哈希的 debug exe；
+    `run < stdin.txt` 喂输入；断点增删、下一步 / 进入 / 跳出、变量（--simple-values +
+    复合类型求值兜底）、退出码都走通；gdb 内嵌 Python 的启动噪音忽略；
+  - service.ts：全局单会话，快照广播（输出 60ms 节流，上限 512KB），编译失败与缺 gdb
+    都给出可读错误；普通运行与调试互斥，runner:run 前会自动停掉调试；
+  - ipc/debug.ts + preload + shared/debug.ts：debug:state / start / command /
+    set-breakpoints / stop 与 debug:state 推送，文件必须在工作区内。
+- 界面：
+  - 编辑器开启 glyph margin：点行号左侧切换断点（红点装饰），暂停时高亮当前行并居中；
+  - 运行面板新增「调试」按钮（F5），调试中显示 继续 / 下一步 / 进入 / 跳出 / 停止、
+    状态药丸（已暂停 · 第 N 行 / 调试结束 · 退出码）、变量面板；输入框就是调试时的标准输入；
+  - 快捷键 F5 继续 / Shift+F5 停止 / F10 下一步 / F11 进入；命令面板新增调试与停止调试；
+  - 新增 bug / stop / step-* 图标；修了一个大小写坑：Monaco 的 model.uri.fsPath 会改盘符
+    大小写，断点与高亮改用 tab.path 做 key。
+- 验证：
+  - 新增 service.test.ts 5 项真实子进程集成测试：Python 断点→变量→单步→继续结束、
+    入口暂停、语法错误；C++（gdb）断点→变量→单步→继续结束、main 入口暂停；
+  - 全套 `npm test`：15 个测试文件，132 passed / 7 skipped；
+  - 冒烟新增「调试」步骤：设断点 → 点调试 → 断言停在第 2 行且变量 a=3 b=4 →
+    截图 smoke-debug.png（断点圆点 + 执行行高亮 + 变量面板）→ 下一步到第 3 行 s=7 →
+    继续后退出码 0、输出 7 → 关闭面板恢复；PASSED；
+  - README 增加调试章节、gdb 内置说明与截图 docs/screenshot-debug.png。
+- 改动只进入 main，尚未打 tag / 发版（暖色视觉改版也还在 main 上等一起发）。

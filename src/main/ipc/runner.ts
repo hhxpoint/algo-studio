@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { detectToolchains, type LangId } from '../core/toolchain'
 import { runOnce, type RunResult } from '../core/runner'
 import { isInsideWorkspace } from './workspace'
+import { stopActiveDebug } from './debug'
 
 const LANGS = new Set<LangId>(['cpp', 'python', 'java', 'rust'])
 
@@ -34,6 +35,8 @@ export function registerRunnerIpc(): void {
     if (!LANGS.has(req.lang as LangId)) throw new Error(`不支持的语言: ${req.lang}`)
     if (running) throw new Error('上一次运行还没结束')
 
+    // 调试会话和普通运行共用构建目录，先停掉调试再跑
+    await stopActiveDebug()
     running = true
     try {
       return await runOnce({

@@ -6,6 +6,7 @@ import { registerSessionIpc, readSession } from './ipc/session'
 import { registerRunnerIpc } from './ipc/runner'
 import { registerOjIpc } from './ipc/oj'
 import { registerSearchIpc } from './ipc/search'
+import { registerDebugIpc, disposeDebug } from './ipc/debug'
 import { registerSyncIpc } from './ipc/sync'
 import { registerLspIpc, disposeLsp } from './ipc/lsp'
 import { registerUpdateIpc } from './ipc/update'
@@ -719,6 +720,138 @@ function runSmokeTest(win: BrowserWindow): void {
             if (Math.abs(runReset - 248) > 1) rendererError ??= '双击运行面板分栏条没有恢复默认高度'
           }
         }
+        // 调试：真实走一次 Python 调试会话（断点 → 变量 → 下一步 → 继续到结束）
+        if (process.env['ALGO_SMOKE_DEBUG'] === '1') {
+          const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+          console.log('[smoke] step: 调试（断点 / 变量 / 单步）')
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.side-tab')].find((x) => x.textContent === '文件'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(300)
+          const openedDebugFile = await ensureFile('debug.py')
+          console.log(`[smoke] 打开 debug.py: ${openedDebugFile ? 'ok' : '失败'}`)
+          if (!openedDebugFile) rendererError ??= '调试用的 debug.py 没有打开'
+
+          await wc.executeJavaScript(`(() => {
+            if (!document.querySelector('[data-testid="runpanel"]')) {
+              document.querySelector('[data-testid="run-inline"]')?.click()
+            }
+            return true
+          })()`)
+          await sleep(400)
+          const stdinFilled = (await wc.executeJavaScript(`(() => {
+            const el = document.querySelector('[data-testid="run-stdin"]')
+            if (!el) return false
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+            setter.call(el, '3 4')
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            return true
+          })()`)) as boolean
+          if (!stdinFilled) rendererError ??= '调试前填写输入失败'
+          await sleep(200)
+
+          const toggled = (await wc.executeJavaScript(
+            `(() => { const fn = window.__algoToggleBreakpoint; if (typeof fn !== 'function') return false; fn(2); return true })()`
+          )) as boolean
+          await sleep(300)
+          console.log(`[smoke] 设置断点: ${toggled}`)
+          if (!toggled) rendererError ??= '断点辅助接口不可用'
+
+          const startedDebug = (await wc.executeJavaScript(`(() => {
+            const b = document.querySelector('[data-testid="debug-button"]')
+            if (!b || b.disabled) return false
+            b.click()
+            return true
+          })()`)) as boolean
+          console.log(`[smoke] 点击调试: ${startedDebug}`)
+          if (!startedDebug) rendererError ??= '调试按钮不可用或没有渲染'
+
+          let debugStatus = ''
+          for (let i = 0; i < 60; i++) {
+            await sleep(250)
+            debugStatus = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="debug-status"]')?.textContent ?? ''`
+            )) as string
+            if (debugStatus.includes('已暂停')) break
+          }
+          console.log(`[smoke] 调试状态: ${debugStatus || '(无)'}`)
+          if (!debugStatus.includes('已暂停') || !debugStatus.includes('第 2 行')) {
+            rendererError ??= `调试没有停在断点: ${debugStatus || '无状态'}`
+          }
+          const pausedVars = (await wc.executeJavaScript(
+            `[...document.querySelectorAll('.debug-var')].map((el) => ({
+              name: el.querySelector('.debug-var-name')?.textContent ?? '',
+              value: el.querySelector('.debug-var-value')?.textContent ?? ''
+            }))`
+          )) as Array<{ name: string; value: string }>
+          console.log(`[smoke] 断点处变量: ${JSON.stringify(pausedVars)}`)
+          const hasAB = pausedVars.some((v) => v.name === 'a' && v.value === '3') &&
+            pausedVars.some((v) => v.name === 'b' && v.value === '4')
+          if (!hasAB) rendererError ??= '断点处的变量没有显示 a=3, b=4'
+          await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-debug.png'))
+          console.log('[smoke] captured out/smoke-debug.png')
+          // Monaco 的装饰 DOM 在渲染帧里才建出来；截图会强制出一帧，之后再看断点圆点与执行行高亮
+          const decor = (await wc.executeJavaScript(`({
+            breakpoints: document.querySelectorAll('.debug-bp').length,
+            lines: document.querySelectorAll('.debug-line').length
+          })`)) as { breakpoints: number; lines: number }
+          console.log(`[smoke] 编辑器调试装饰: ${JSON.stringify(decor)}`)
+          if (decor.breakpoints < 1) rendererError ??= '编辑器没有画出断点标记'
+          if (decor.lines < 1) rendererError ??= '编辑器没有高亮当前执行行'
+
+          const nextClicked = (await wc.executeJavaScript(`(() => {
+            const b = document.querySelector('[data-testid="debug-next"]')
+            if (!b) return false
+            b.click()
+            return true
+          })()`)) as boolean
+          if (!nextClicked) rendererError ??= '下一步按钮不可用'
+          let stepStatus = ''
+          for (let i = 0; i < 40; i++) {
+            await sleep(200)
+            stepStatus = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="debug-status"]')?.textContent ?? ''`
+            )) as string
+            if (stepStatus.includes('第 3 行')) break
+          }
+          console.log(`[smoke] 单步后状态: ${stepStatus || '(无)'}`)
+          if (!stepStatus.includes('第 3 行')) rendererError ??= `单步没有停到第 3 行: ${stepStatus}`
+          const steppedVars = (await wc.executeJavaScript(
+            `[...document.querySelectorAll('.debug-var')].map((el) => ({
+              name: el.querySelector('.debug-var-name')?.textContent ?? '',
+              value: el.querySelector('.debug-var-value')?.textContent ?? ''
+            }))`
+          )) as Array<{ name: string; value: string }>
+          console.log(`[smoke] 单步后变量: ${JSON.stringify(steppedVars)}`)
+          if (!steppedVars.some((v) => v.name === 's' && v.value === '7')) {
+            rendererError ??= '单步后变量没有显示 s=7'
+          }
+
+          await wc.executeJavaScript(`document.querySelector('[data-testid="debug-continue"]')?.click()`)
+          let exitedStatus = ''
+          for (let i = 0; i < 40; i++) {
+            await sleep(200)
+            exitedStatus = (await wc.executeJavaScript(
+              `document.querySelector('[data-testid="debug-status"]')?.textContent ?? ''`
+            )) as string
+            if (exitedStatus.includes('调试结束')) break
+          }
+          const debugOut = (await wc.executeJavaScript(
+            `document.querySelector('[data-testid="run-output"]')?.textContent ?? ''`
+          )) as string
+          console.log(`[smoke] 调试结束: ${exitedStatus || '(无)'}，输出: ${JSON.stringify(debugOut.trim())}`)
+          if (!exitedStatus.includes('调试结束')) rendererError ??= `调试没有正常结束: ${exitedStatus}`
+          if (debugOut.trim() !== '7') rendererError ??= `调试运行的输出不对: ${JSON.stringify(debugOut)}`
+
+          await wc.executeJavaScript(`document.querySelector('[data-testid="debug-close"]')?.click()`)
+          await sleep(400)
+          const debugClosed = (await wc.executeJavaScript(
+            `!document.querySelector('[data-testid="debug-pane"]') && Boolean(document.querySelector('[data-testid="debug-button"]'))`
+          )) as boolean
+          console.log(`[smoke] 关闭调试面板: ${debugClosed}`)
+          if (!debugClosed) rendererError ??= '关闭调试后界面没有恢复'
+        }
+
         // 同步设置面板：只需要能打开并渲染（真推送由 live.test.ts 覆盖）
         if (process.env['ALGO_SMOKE_SYNC'] === '1') {
           const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -821,6 +954,7 @@ if (!gotLock) {
     registerRunnerIpc()
     registerOjIpc()
     registerSearchIpc()
+    registerDebugIpc()
     registerSyncIpc()
     registerLspIpc()
     registerUpdateIpc()
@@ -852,6 +986,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     stopWorkspaceWatcher()
     disposeLsp()
+    void disposeDebug()
   })
 
   app.on('window-all-closed', () => {

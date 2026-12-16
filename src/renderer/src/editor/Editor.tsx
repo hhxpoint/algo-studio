@@ -7,6 +7,7 @@ import { useWorkspace } from '../state/store'
 import { documentText } from '../state/documents'
 import { useCursor } from '../state/statusStore'
 import { useUi } from '../state/uiStore'
+import { useDebug } from '../state/debugStore'
 import { buildMonacoTheme, monacoThemeId } from '../theme/themes'
 
 /** 把当前主题写进 Monaco；主题名带强调色，换色时能强制重绘 */
@@ -32,6 +33,7 @@ interface SmokeWindow extends Window {
   __algoEditorText?: string
   __algoCursor?: { line: number; column: number } | null
   __algoSetCursor?: (line: number, column: number) => void
+  __algoToggleBreakpoint?: (line: number) => void
 }
 
 /** 冒烟模式专用：把编辑器状态暴露给主进程的 executeJavaScript，正常运行时什么都不做 */
@@ -60,9 +62,18 @@ export default function Editor({
   const syncNowRef = useRef<(path: string, value: string) => void>(() => {})
   const scheduleSyncRef = useRef<(path: string, value: string) => void>(() => {})
   const syncTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const bpDecorRef = useRef(new Map<string, string[]>())
+  const debugDecorRef = useRef(new Map<string, string[]>())
 
   const themeId = useUi((s) => s.themeId)
   const accent = useUi((s) => s.accent)
+  const breakpoints = useDebug((s) => s.breakpoints)
+  const debugLine = useDebug((s) =>
+    s.snapshot.status === 'paused' && s.snapshot.stop ? s.snapshot.stop.line : null
+  )
+  const debugFile = useDebug((s) =>
+    s.snapshot.status === 'paused' && s.snapshot.stop ? s.snapshot.stop.file : null
+  )
 
   // 回调放 ref，避免因 props 变化重建命令
   const cbRef = useRef({ onSave, onCursorRestored, onOpenLocation, onMessage })
@@ -84,6 +95,7 @@ export default function Editor({
       insertSpaces: true,
       detectIndentation: false,
       minimap: { enabled: false, renderCharacters: false, maxColumn: 90, scale: 1 },
+      glyphMargin: true,
       smoothScrolling: true,
       cursorSmoothCaretAnimation: 'on',
       cursorBlinking: 'smooth',
@@ -117,6 +129,10 @@ export default function Editor({
         editor.setPosition({ lineNumber: line, column })
         editor.revealPositionInCenterIfOutsideViewport({ lineNumber: line, column })
         editor.focus()
+      }
+      ;(window as SmokeWindow).__algoToggleBreakpoint = (line) => {
+        const path = currentPathRef.current
+        if (path) useDebug.getState().toggleBreakpoint(path, line)
       }
     }
 
@@ -189,8 +205,17 @@ export default function Editor({
       void gotoDefinition()
     })
     const mouseSubscription = editor.onMouseDown((event) => {
+      const position = event.target.position
+      if (!position) return
+      // 点行号左侧的辅助栏（glyph margin）切换断点
+      if (event.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) {
+        const path = currentPathRef.current
+        if (!path) return
+        event.event.preventDefault()
+        useDebug.getState().toggleBreakpoint(path, position.lineNumber)
+        return
+      }
       if (!(event.event.ctrlKey || event.event.metaKey)) return
-      if (!event.target.position) return
       event.event.preventDefault()
       void gotoDefinition()
     })
@@ -229,6 +254,8 @@ export default function Editor({
       model.dispose()
       modelsRef.current.delete(path)
       viewStatesRef.current.delete(path)
+      bpDecorRef.current.delete(path)
+      debugDecorRef.current.delete(path)
       const timer = syncTimersRef.current.get(path)
       if (timer) clearTimeout(timer)
       syncTimersRef.current.delete(path)
@@ -286,6 +313,58 @@ export default function Editor({
     })
     cbRef.current.onCursorRestored()
   }, [restoreCursor, tab?.path])
+
+  // 断点装饰：行号左侧的小圆点。断点变化或切换标签时重新挂到当前模型上。
+  // 用 tab.path 而不是 model.uri.fsPath：Monaco 会把盘符规范化成小写，和 store 的 key 对不上。
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    const path = tab?.path
+    if (!editor || !model || !path) return
+    const lines = useDebug.getState().breakpoints[path] ?? []
+    const old = bpDecorRef.current.get(path) ?? []
+    const next = model.deltaDecorations(
+      old,
+      lines.map((line) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: {
+          glyphMarginClassName: 'debug-bp',
+          glyphMarginHoverMessage: { value: '断点：点击行号左侧切换' },
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges
+        }
+      }))
+    )
+    if (next.length > 0) bpDecorRef.current.set(path, next)
+    else bpDecorRef.current.delete(path)
+  }, [breakpoints, tab?.path])
+
+  // 调试暂停时高亮当前执行行，并把它滚到视野中间
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    const path = tab?.path
+    if (!editor || !model || !path) return
+    const old = debugDecorRef.current.get(path) ?? []
+    const hit = debugLine !== null && debugFile === path ? { line: debugLine } : null
+    const next = model.deltaDecorations(
+      old,
+      hit
+        ? [
+            {
+              range: new monaco.Range(hit.line, 1, hit.line, 1),
+              options: {
+                isWholeLine: true,
+                className: 'debug-line',
+                linesDecorationsClassName: 'debug-line-glyph'
+              }
+            }
+          ]
+        : []
+    )
+    if (next.length > 0) debugDecorRef.current.set(path, next)
+    else debugDecorRef.current.delete(path)
+    if (hit) editor.revealLineInCenterIfOutsideViewport(hit.line)
+  }, [debugLine, debugFile, tab?.path])
 
   return (
     <div className="editor-host">
