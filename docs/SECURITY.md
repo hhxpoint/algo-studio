@@ -1,11 +1,11 @@
 # 安全与校验
 
 > 作者：黄瀚轩（GitHub `hhxpoint`）
-> 适用版本：v0.4.0
+> 适用版本：v0.4.1
 
 ## 当前签名状态
 
-v0.4.0 的安装包**没有代码签名证书**，electron-builder 在构建时会跳过签名：
+v0.4.1 的安装包**没有代码签名证书**，electron-builder 在构建时会跳过签名：
 
 ```text
 file signing skipped via signExecutable configuration  file=release\win-unpacked\Algo Studio.exe
@@ -19,16 +19,16 @@ file signing skipped via signExecutable configuration  file=release\win-unpacked
 每个 Release 都附带 `SHA256SUMS.txt`。下载后在本机核对：
 
 ```powershell
-Get-FileHash .\Algo-Studio-0.4.0-x64.exe -Algorithm SHA256
-Get-FileHash .\Algo-Studio-0.4.0-portable.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.4.1-x64.exe -Algorithm SHA256
+Get-FileHash .\Algo-Studio-0.4.1-portable.exe -Algorithm SHA256
 ```
 
-v0.4.0 的 SHA256：
+v0.4.1 的 SHA256：
 
 | 文件 | SHA256 |
 |---|---|
-| `Algo-Studio-0.4.0-x64.exe` | `4217fb38a7702e3eb046ad1e4e0d5e6a3abba9c7a0f701a9b5e561f039e39888` |
-| `Algo-Studio-0.4.0-portable.exe` | `7465f85e21e64096e013a9419f1b6495151e8afeb33a95ccd2e3776978bec230` |
+| `Algo-Studio-0.4.1-x64.exe` | `5403d608981ec702f1c3562a22c486a34eac1b932dee9f4bd25777adadf903c6` |
+| `Algo-Studio-0.4.1-portable.exe` | `6aecebee0fee0b88d09ff053fa9d8d881a9122aeaf555bde9992a7da24d49871` |
 
 GitHub 也会为每个上传的资产计算服务器端 digest，可在 Release 资产详情里看到；
 它与上面的值一致，说明下载到的文件与发布时上传的文件相同。

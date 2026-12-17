@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-v0.4.0-2f6feb)
+![status](https://img.shields.io/badge/status-v0.4.1-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -50,10 +50,10 @@
 
 </details>
 
-> 状态：**v0.4.0「暖色与调试」已发布**。界面换成暖色柔和的圆角卡片窗格与带纵深的按钮；
-> 内置 C++（gdb 18.1）/ Python 调试：行断点、单步、变量面板，`F5` 开调，不用另装任何东西。
-> v0.3.1 的全工作区搜索与文件树整理、v0.3.0 的丝滑化（打字不进 React 状态、编译缓存、
-> 并行启动）全部保留；编译器和语言服务内置，下载后不配环境就能写题。
+> 状态：**v0.4.1「设置与精修」已发布**。统一设置面板（`Ctrl+,`）：外观 / 编辑器 /
+> 语言服务 / 同步 / 更新 / 快捷键一站直达，编辑器字号、Tab 宽度、自动换行、小地图、
+> 连字即改即生效；整体审美收紧为 Claude 式安静质感——实色按钮、发丝线层次、衬线品牌字，
+> 晨光主题重调为暖米纸 + 陶土。v0.4.0 的暖色改版与内置 C++ / Python 调试全部保留。
 
 ## 它要解决什么
 

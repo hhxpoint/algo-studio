@@ -462,3 +462,16 @@
   强调色改为陶土 `#bd5d3a`，文本/边框整套换成低饱和暖灰；
 - 冒烟同步：亮色主题 Monaco 底色断言更新为 rgb(250, 247, 240)；全套 PASSED。
 - 截图全部刷新（docs/screenshot-*.png）。
+
+## 2026-12-16 · v0.4.1 发布（设置与精修）
+
+- 版本号 0.4.0 → 0.4.1；README 状态、SECURITY 哈希表、发版说明 docs/releases/v0.4.1.md 同步。
+- 本地出包（Windows x64，未签名）：
+  - `Algo-Studio-0.4.1-x64.exe` 230,676,704 B，
+    SHA256 `5403d608981ec702f1c3562a22c486a34eac1b932dee9f4bd25777adadf903c6`；
+  - `Algo-Studio-0.4.1-portable.exe` 184,171,679 B，
+    SHA256 `6aecebee0fee0b88d09ff053fa9d8d881a9122aeaf555bde9992a7da24d49871`；
+  - latest.yml / SHA256SUMS.txt 重算；7-Zip 核对安装器内 app-update.yml、app.asar、
+    gdb 运行库与全套工具链；win-unpacked ProductVersion 0.4.1.0。
+- 发布：tag v0.4.1；Release 草稿 → 直连逐个上传 5 资产 → digest 复核 → 发布为 Latest。
+- 本机：v0.4.0 静默覆盖升级到 v0.4.1（NSIS /S），升级后核验 exe 版本与工具链。
