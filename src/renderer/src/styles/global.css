@@ -60,23 +60,24 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei',
     'PingFang SC', system-ui, sans-serif;
+  --font-serif: Georgia, 'Palatino Linotype', 'Songti SC', 'Noto Serif SC', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI',
     monospace;
 
   /* 层次：暗色下的卡片边、顶部高光、投影与输入槽内阴影 */
-  --card-border: rgba(255, 240, 222, 0.075);
+  --card-border: rgba(255, 240, 222, 0.08);
   --hairline: rgba(255, 240, 222, 0.06);
   --card-bg: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--bg-elevated) 90%, #fff 10%),
+    color-mix(in srgb, var(--bg-elevated) 94%, #fff 6%),
     var(--bg-elevated) 140px
   );
-  --card-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.75), 0 2px 8px -2px rgba(0, 0, 0, 0.35);
-  --card-highlight: inset 0 1px 0 rgba(255, 244, 230, 0.05);
-  --well-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
-  --pop-shadow: 0 28px 70px -20px rgba(0, 0, 0, 0.72), 0 8px 22px -8px rgba(0, 0, 0, 0.45);
-  --btn-highlight: rgba(255, 255, 255, 0.28);
-  --btn-shade: rgba(0, 0, 0, 0.22);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 12px 32px -24px rgba(0, 0, 0, 0.55);
+  --card-highlight: inset 0 1px 0 rgba(255, 244, 230, 0.045);
+  --well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  --pop-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 24px 56px -24px rgba(0, 0, 0, 0.55);
+  --btn-highlight: rgba(255, 255, 255, 0.16);
+  --btn-shade: rgba(0, 0, 0, 0.16);
 }
 
 /* 亮色主题：暖象牙纸。图标与层次单独一套，保证浅底上的对比度 */
@@ -94,15 +95,15 @@
   --icon-folder: #b07a2f;
   --tree-guide: rgba(90, 62, 40, 0.13);
 
-  --card-border: rgba(112, 82, 56, 0.14);
-  --hairline: rgba(112, 82, 56, 0.09);
-  --card-bg: linear-gradient(180deg, #fffdf8, var(--bg-elevated) 140px);
-  --card-shadow: 0 18px 36px -26px rgba(122, 84, 52, 0.45), 0 2px 8px -3px rgba(122, 84, 52, 0.16);
-  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --well-shadow: inset 0 1px 3px rgba(122, 84, 52, 0.08);
-  --pop-shadow: 0 28px 64px -24px rgba(110, 72, 42, 0.4), 0 8px 20px -10px rgba(110, 72, 42, 0.22);
-  --btn-highlight: rgba(255, 255, 255, 0.45);
-  --btn-shade: rgba(90, 50, 20, 0.18);
+  --card-border: rgba(112, 96, 66, 0.16);
+  --hairline: rgba(112, 96, 66, 0.1);
+  --card-bg: linear-gradient(180deg, #fffef9, var(--bg-elevated) 140px);
+  --card-shadow: 0 1px 2px rgba(96, 84, 62, 0.08), 0 10px 28px -22px rgba(96, 84, 62, 0.3);
+  --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --well-shadow: inset 0 1px 2px rgba(96, 84, 62, 0.06);
+  --pop-shadow: 0 1px 2px rgba(96, 84, 62, 0.1), 0 24px 48px -24px rgba(96, 84, 62, 0.35);
+  --btn-highlight: rgba(255, 255, 255, 0.2);
+  --btn-shade: rgba(60, 24, 8, 0.18);
 }
 
 * {
@@ -194,18 +195,7 @@ textarea {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background:
-    radial-gradient(
-      1100px 560px at 10% -12%,
-      color-mix(in srgb, var(--accent) 8%, transparent),
-      transparent 62%
-    ),
-    radial-gradient(
-      900px 480px at 100% -6%,
-      color-mix(in srgb, var(--yellow) 5%, transparent),
-      transparent 58%
-    ),
-    var(--canvas);
+  background: var(--canvas);
 }
 
 /* ---------- 标题栏 ---------- */
@@ -240,23 +230,23 @@ textarea {
   flex: 0 0 20px;
   border-radius: 6px;
   color: var(--on-accent);
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--accent) 78%, #fff 22%),
-    color-mix(in srgb, var(--accent) 88%, #2a1408 12%)
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 4px 10px -4px color-mix(in srgb, var(--accent) 70%, transparent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 10%, transparent);
 }
 
 .brand-mark svg {
   display: block;
 }
 
+.brand-name {
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+
 .brand-accent {
-  color: color-mix(in srgb, var(--accent) 88%, var(--text));
+  color: var(--accent);
   font-weight: 500;
 }
 
@@ -333,7 +323,7 @@ textarea {
 }
 
 .ghost-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.98);
 }
 
 .ghost-btn:disabled {
@@ -349,7 +339,7 @@ textarea {
   border-radius: 8px;
 }
 
-/* 实心强调按钮共用一套材质：上亮下暗的渐变、顶部内高光、彩色投影 */
+/* 实心强调按钮：安静的实色 + 细描边，克制的层次，不做彩色光晕 */
 .primary-btn,
 .tabbar-run,
 .search-go {
@@ -357,46 +347,30 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 82%, #fff 18%) 0%,
-    var(--accent) 55%,
-    color-mix(in srgb, var(--accent) 88%, #2a1408 12%) 100%
-  );
+  background: var(--accent);
   color: var(--on-accent);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.2px;
   box-shadow:
-    inset 0 1px 0 var(--btn-highlight),
-    inset 0 -1px 0 var(--btn-shade),
-    0 6px 14px -6px color-mix(in srgb, var(--accent) 60%, transparent),
-    0 2px 4px -1px var(--shadow);
+    inset 0 0 0 1px color-mix(in srgb, #000 8%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.14);
   transition:
-    transform 140ms var(--ease),
-    box-shadow 180ms var(--ease),
-    filter 140ms var(--ease);
+    filter 140ms var(--ease),
+    box-shadow 160ms var(--ease),
+    transform 120ms var(--ease);
 }
 
 .primary-btn:hover:not(:disabled),
 .tabbar-run:hover:not(:disabled),
 .search-go:hover:not(:disabled) {
-  filter: brightness(1.05) saturate(1.04);
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 var(--btn-highlight),
-    inset 0 -1px 0 var(--btn-shade),
-    0 10px 20px -8px color-mix(in srgb, var(--accent) 62%, transparent),
-    0 3px 6px -2px var(--shadow);
+  filter: brightness(1.06) saturate(1.02);
 }
 
 .primary-btn:active:not(:disabled),
 .tabbar-run:active:not(:disabled),
 .search-go:active:not(:disabled) {
-  transform: translateY(0) scale(0.98);
-  filter: brightness(0.97);
-  box-shadow:
-    inset 0 2px 5px var(--btn-shade),
-    0 2px 4px -2px var(--shadow);
+  filter: brightness(0.96);
+  transform: translateY(0.5px);
 }
 
 .primary-btn:disabled,
@@ -404,9 +378,8 @@ textarea {
 .search-go:disabled {
   opacity: 0.45;
   cursor: default;
-  filter: saturate(0.5);
-  transform: none;
-  box-shadow: inset 0 1px 0 var(--btn-highlight);
+  filter: saturate(0.6);
+  box-shadow: none;
 }
 
 .primary-btn {
@@ -542,11 +515,9 @@ textarea {
 }
 
 .side-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--text-strong);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-    0 3px 8px -5px var(--shadow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .side-tab.is-active .icon {
@@ -743,27 +714,20 @@ textarea {
 
 .editor-empty::before {
   content: '';
-  width: 38px;
-  height: 2px;
-  margin-bottom: 6px;
+  width: 32px;
+  height: 1.5px;
+  margin-bottom: 10px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  opacity: 0.85;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .editor-empty-title {
-  font-size: 34px;
-  font-weight: 300;
-  letter-spacing: 6px;
-  padding-left: 6px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 55%, var(--text-strong)),
-    var(--empty-title)
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-family: var(--font-serif);
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: 8px;
+  padding-left: 8px;
+  color: var(--empty-title);
 }
 
 .editor-empty-sub {
@@ -848,15 +812,9 @@ kbd {
 }
 
 .tab.is-active {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 21%, var(--bg-elevated)),
-    color-mix(in srgb, var(--accent) 12%, var(--bg-elevated))
-  );
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-elevated));
   color: var(--text-strong);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent),
-    0 4px 10px -6px var(--shadow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .tab.is-active::after {
@@ -925,7 +883,7 @@ kbd {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 14px;
-  box-shadow: 0 12px 26px -18px var(--shadow), var(--card-highlight);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), var(--card-highlight);
   overflow: hidden;
 }
 
@@ -990,7 +948,6 @@ kbd {
   height: 5px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 6px currentColor;
 }
 
 .run-status.is-ok {
@@ -1190,8 +1147,7 @@ button.status-item:active {
   margin-right: 5px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 16%, transparent);
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 .sync-badge.is-ok {
@@ -1273,7 +1229,6 @@ button.status-item:active {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--green) 70%, transparent);
 }
 
 /* ---------- 滚动条 ---------- */
@@ -1450,8 +1405,8 @@ button.status-item:active {
 .splitter:hover::after,
 .splitter:focus-visible::after,
 .splitter.is-dragging::after {
-  opacity: 0.85;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
+  opacity: 0.75;
+  box-shadow: none;
 }
 
 .splitter-grip {
@@ -1539,15 +1494,9 @@ body.is-resizing-row * {
 }
 
 .oj-tab.is-active {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 20%, var(--bg-elevated)),
-    color-mix(in srgb, var(--accent) 12%, var(--bg-elevated))
-  );
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
   color: var(--text-strong);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
-    0 2px 6px -4px var(--shadow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .oj-search {
@@ -2143,15 +2092,13 @@ body.is-resizing-row * {
 }
 
 .theme-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 24px -12px var(--shadow);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -10px var(--shadow);
 }
 
 .theme-card.is-active {
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
-    0 12px 26px -12px color-mix(in srgb, var(--accent) 40%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .theme-preview {
@@ -2647,9 +2594,9 @@ body.is-resizing-row * {
 }
 
 .debug-ctl {
-  height: 26px;
-  padding: 0 8px;
-  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  gap: 5px;
   border: 1px solid transparent;
   border-radius: 8px;
   color: var(--text-dim);
@@ -2662,14 +2609,14 @@ body.is-resizing-row * {
 }
 
 .debug-ctl-primary {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
   color: var(--text-strong);
 }
 
 .debug-ctl-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   color: var(--text-strong);
 }
 
@@ -2829,9 +2776,9 @@ body.is-resizing-row * {
 }
 
 .settings-nav-item.is-active {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--text-strong);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .settings-content {
@@ -3009,13 +2956,12 @@ body.is-resizing-row * {
 }
 
 .settings-switch.is-on {
-  background: color-mix(in srgb, var(--accent) 78%, var(--text) 6%);
-  box-shadow: 0 0 8px -2px color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent);
 }
 
 .settings-switch.is-on .settings-switch-knob {
   transform: translateX(18px);
-  background: linear-gradient(180deg, #fffdf8, #f2e7d8);
+  background: #fffdf8;
 }
 
 .settings-keys {

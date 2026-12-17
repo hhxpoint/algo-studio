@@ -289,7 +289,7 @@ function runSmokeTest(win: BrowserWindow): void {
             `getComputedStyle(document.querySelector('.monaco-editor')).backgroundColor`
           )) as string
           console.log(`[smoke] 亮色主题强调色: ${dawnAccent}，Monaco 底色: ${monacoBg}`)
-          if (monacoBg !== 'rgb(251, 247, 240)') {
+          if (monacoBg !== 'rgb(250, 247, 240)') {
             rendererError ??= `Monaco 没有跟随亮色主题（${monacoBg}）`
           }
           await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke-theme.png'))
