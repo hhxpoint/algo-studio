@@ -255,20 +255,22 @@ function runSmokeTest(win: BrowserWindow): void {
         await captureToFile(wc, join(app.getAppPath(), 'out', 'smoke.png'))
         console.log('[smoke] captured out/smoke.png')
 
-        // 外观：主题面板、主题/强调色切换、分栏条键盘调整
+        // 设置：主题、强调色、编辑器设置即时生效、分栏条键盘调整
         if (process.env['ALGO_SMOKE_UI'] === '1') {
-          console.log('[smoke] step: 外观面板')
-          const openedTheme = await wc.executeJavaScript(
-            `(() => { const b = document.querySelector('[data-testid="theme-badge"]'); if (!b) return false; b.click(); return true })()`
+          console.log('[smoke] step: 设置面板')
+          const openedSettings = await wc.executeJavaScript(
+            `(() => { const b = document.querySelector('[data-testid="settings-badge"]'); if (!b) return false; b.click(); return true })()`
           )
           await sleep(400)
-          const themeInfo = (await wc.executeJavaScript(`(() => ({
-            panel: Boolean(document.querySelector('[data-testid="theme-panel"]')),
+          const settingsInfo = (await wc.executeJavaScript(`(() => ({
+            panel: Boolean(document.querySelector('[data-testid="settings-panel"]')),
             cards: document.querySelectorAll('.theme-card').length,
             theme: document.documentElement.dataset.theme
           }))()`)) as { panel: boolean; cards: number; theme: string }
-          console.log(`[smoke] 外观面板: ${JSON.stringify(themeInfo)}（入口 ${openedTheme}）`)
-          if (!themeInfo.panel || themeInfo.cards < 5) rendererError ??= '外观面板或主题卡片没有渲染'
+          console.log(`[smoke] 设置面板: ${JSON.stringify(settingsInfo)}（入口 ${openedSettings}）`)
+          if (!settingsInfo.panel || settingsInfo.cards < 5) {
+            rendererError ??= '设置面板或主题卡片没有渲染'
+          }
 
           await wc.executeJavaScript(
             `document.querySelector('[data-testid="theme-dawn"]')?.click()`
@@ -302,7 +304,49 @@ function runSmokeTest(win: BrowserWindow): void {
           console.log(`[smoke] 自定义强调色: ${customAccent}`)
           if (!/^#/.test(customAccent)) rendererError ??= '强调色没有写入 CSS 变量'
 
+          // 编辑器设置：字号改动要立即落到 Monaco，恢复默认要还原
+          const navClicked = await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.settings-nav-item')].find((x) => x.textContent === '编辑器'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(300)
+          if (!navClicked) rendererError ??= '设置面板没有编辑器分类'
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="settings-font-inc"]')?.click()`
+          )
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="settings-font-inc"]')?.click()`
+          )
+          await sleep(400)
+          const fontAfterInc = (await wc.executeJavaScript(
+            `(() => ({
+              value: document.querySelector('[data-testid="settings-font-value"]')?.textContent ?? '',
+              font: getComputedStyle(document.querySelector('.monaco-editor .view-lines')).fontSize
+            }))()`
+          )) as { value: string; font: string }
+          console.log(`[smoke] 字号改到 ${fontAfterInc.value}，Monaco 字号: ${fontAfterInc.font}`)
+          if (fontAfterInc.value !== '16' || fontAfterInc.font !== '16px') {
+            rendererError ??= `编辑器字号设置没有生效（${fontAfterInc.value} / ${fontAfterInc.font}）`
+          }
+          await wc.executeJavaScript(
+            `document.querySelector('[data-testid="settings-editor-reset"]')?.click()`
+          )
+          await sleep(400)
+          const fontAfterReset = (await wc.executeJavaScript(
+            `(() => ({
+              value: document.querySelector('[data-testid="settings-font-value"]')?.textContent ?? '',
+              font: getComputedStyle(document.querySelector('.monaco-editor .view-lines')).fontSize
+            }))()`
+          )) as { value: string; font: string }
+          console.log(`[smoke] 恢复默认后字号: ${fontAfterReset.value} / ${fontAfterReset.font}`)
+          if (fontAfterReset.value !== '14' || fontAfterReset.font !== '14px') {
+            rendererError ??= `恢复默认编辑器设置没有生效（${fontAfterReset.value} / ${fontAfterReset.font}）`
+          }
+
           // 回到默认主题并关闭面板，避免影响后续截图
+          await wc.executeJavaScript(
+            `(() => { const b = [...document.querySelectorAll('.settings-nav-item')].find((x) => x.textContent === '外观'); if (!b) return false; b.click(); return true })()`
+          )
+          await sleep(200)
           await wc.executeJavaScript(
             `document.querySelector('[data-testid="theme-midnight"]')?.click()`
           )
@@ -314,7 +358,7 @@ function runSmokeTest(win: BrowserWindow): void {
           )
           await sleep(300)
           await wc.executeJavaScript(
-            `document.querySelector('[data-testid="theme-panel"] .sync-head .ghost-btn')?.click()`
+            `document.querySelector('[data-testid="settings-close"]')?.click()`
           )
 
           // 侧栏分栏条：指针拖动和键盘都应改变宽度，双击复位

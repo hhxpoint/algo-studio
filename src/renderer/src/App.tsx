@@ -12,7 +12,7 @@ import SyncPanel from './components/SyncPanel'
 import LspPanel from './components/LspPanel'
 import UpdatePanel from './components/UpdatePanel'
 import Splitter from './components/Splitter'
-import ThemePanel from './components/ThemePanel'
+import SettingsPanel from './components/SettingsPanel'
 import { useActiveTab, useWorkspace } from './state/store'
 import { documentText, isDocumentDirty } from './state/documents'
 import { useCursor } from './state/statusStore'
@@ -95,7 +95,7 @@ export default function App() {
   const [palette, setPalette] = useState<PaletteMode>(null)
   const [side, setSide] = useState<'files' | 'search' | 'oj'>('files')
   const [prompt, setPrompt] = useState<PromptState | null>(null)
-  const [themeOpen, setThemeOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const sidebarWidth = useUi((s) => s.sidebarWidth)
   const runHeight = useUi((s) => s.runHeight)
@@ -580,7 +580,7 @@ export default function App() {
         hint: 'Ctrl+P',
         run: () => setPalette('file')
       },
-      { id: 'appearance', label: '外观与主题…', hint: '拖拽分栏 / 换主题', run: () => setThemeOpen(true) },
+      { id: 'settings', label: '设置…', hint: 'Ctrl+,', run: () => setSettingsOpen(true) },
       { id: 'lsp-panel', label: '语言服务设置…', run: () => setLspOpen(true) },
       { id: 'lsp-restart', label: '重启语言服务', run: () => void restartLsp() },
       {
@@ -661,6 +661,9 @@ export default function App() {
       } else if (key === 'f' && e.shiftKey) {
         e.preventDefault()
         setSide('search')
+      } else if (key === ',') {
+        e.preventDefault()
+        setSettingsOpen(true)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -856,12 +859,12 @@ export default function App() {
             </button>
           )}
           <button
-            className="status-item sync-badge theme-badge"
-            title="主题、强调色与布局"
-            onClick={() => setThemeOpen(true)}
-            data-testid="theme-badge"
+            className="status-item sync-badge settings-badge"
+            title="设置：外观、编辑器、语言服务、同步、更新"
+            onClick={() => setSettingsOpen(true)}
+            data-testid="settings-badge"
           >
-            外观
+            设置
           </button>
           <button
             className={`status-item sync-badge lsp-badge is-${lspState}`}
@@ -886,10 +889,17 @@ export default function App() {
         </span>
       </footer>
 
+      {settingsOpen && (
+        <SettingsPanel
+          onClose={() => setSettingsOpen(false)}
+          onOpenLsp={() => setLspOpen(true)}
+          onOpenSync={() => setSyncOpen(true)}
+          onOpenUpdate={() => setUpdateOpen(true)}
+        />
+      )}
       {syncOpen && <SyncPanel onClose={() => setSyncOpen(false)} />}
       {lspOpen && <LspPanel onClose={() => setLspOpen(false)} />}
       {updateOpen && <UpdatePanel onClose={() => setUpdateOpen(false)} />}
-      {themeOpen && <ThemePanel onClose={() => setThemeOpen(false)} />}
 
       <Palette
         open={palette === 'command'}

@@ -422,3 +422,24 @@
     libgcc 等 gdb 运行库、api-ms-win-core-path 垫片，以及 mingw64 / python / clangd / pyright 全在包内。
 - 发布：打 v0.4.0 tag 并推送；Release 走「先建草稿 → 直连 curl 逐个传大资产 →
   核对 digest → 发布为 Latest」，主安装包、便携版、latest.yml、blockmap、SHA256SUMS 五个资产。
+
+## 2026-12-16 · 统一设置面板 + 本机升级到 v0.4.0
+
+- 本机升级：用 v0.4.0 安装包静默覆盖安装（NSIS /S），本机从 0.2.2 直升 0.4.0；
+  安装后 exe 0.4.0.0、注册表 0.4.0、resources/toolchains 含 gdb 与全套工具链，
+  用户数据不受影响——顺带完成了安装包的真机安装验证。
+- 统一设置面板（`Ctrl+,` / 状态栏「设置」/ 命令面板）：
+  - 左侧分类：外观 / 编辑器 / 语言服务 / 同步 / 更新 / 快捷键；
+  - 外观：原主题面板内容迁入（ThemeSettings），主题卡片、强调色、布局恢复交互不变；
+  - 编辑器（新）：字号（11–24 步进）、Tab 宽度（2/4/8）、自动换行、小地图、连字，
+    改动立即落到 Monaco（行高随字号按 1.7 倍缩放），持久化在 localStorage
+    （`algo.editor.v1`），启动时按设置创建编辑器；
+  - 语言服务 / 同步 / 更新：状态一览 + 一键打开对应面板；快捷键页列出常用快捷键；
+  - 旧 ThemePanel 删除，状态栏入口从「外观」改为「设置」。
+- settingsStore（zustand + localStorage）：默认 14 / 4 / 关换行 / 开小地图 / 开连字；
+  字号钳制 11–24、Tab 白名单、坏 JSON 兜底；新增 3 项单测（持久化 / 钳制 / 恢复默认）。
+- 冒烟更新：设置面板打开（5 张主题卡）→ 亮色主题与 Monaco 底色 → 自定义强调色 →
+  编辑器页字号 16 → Monaco computed 16px → 恢复默认 14px（注意：字号要看
+  `.monaco-editor .view-lines` 的 computed style，根节点只会看到继承的 13px）→
+  回外观页恢复默认主题 → 关闭面板。全套 `npm test`：16 个文件，135 passed / 7 skipped。
+- 状态：改动在 main，尚未发版（v0.4.1 候选）。

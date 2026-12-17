@@ -8,6 +8,7 @@ import { documentText } from '../state/documents'
 import { useCursor } from '../state/statusStore'
 import { useUi } from '../state/uiStore'
 import { useDebug } from '../state/debugStore'
+import { useSettings } from '../state/settingsStore'
 import { buildMonacoTheme, monacoThemeId } from '../theme/themes'
 
 /** 把当前主题写进 Monaco；主题名带强调色，换色时能强制重绘 */
@@ -68,6 +69,7 @@ export default function Editor({
   const themeId = useUi((s) => s.themeId)
   const accent = useUi((s) => s.accent)
   const breakpoints = useDebug((s) => s.breakpoints)
+  const editorSettings = useSettings((s) => s.editor)
   const debugLine = useDebug((s) =>
     s.snapshot.status === 'paused' && s.snapshot.stop ? s.snapshot.stop.line : null
   )
@@ -82,19 +84,22 @@ export default function Editor({
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
+    // 创建时读一次设置；后续改动由下面的同步 effect 跟上
+    const initial = useSettings.getState().editor
 
     const editor = monaco.editor.create(host, {
       theme: applyMonacoTheme(),
       automaticLayout: false,
-      fontSize: 14,
-      lineHeight: 24,
+      fontSize: initial.fontSize,
+      lineHeight: Math.max(16, Math.round(initial.fontSize * 1.7)),
       fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, 'Microsoft YaHei', monospace",
-      fontLigatures: true,
+      fontLigatures: initial.ligatures,
       letterSpacing: 0.2,
-      tabSize: 4,
+      tabSize: initial.tabSize,
       insertSpaces: true,
       detectIndentation: false,
-      minimap: { enabled: false, renderCharacters: false, maxColumn: 90, scale: 1 },
+      wordWrap: initial.wordWrap ? 'on' : 'off',
+      minimap: { enabled: initial.minimap, renderCharacters: false, maxColumn: 90, scale: 1 },
       glyphMargin: true,
       smoothScrolling: true,
       cursorSmoothCaretAnimation: 'on',
@@ -109,7 +114,6 @@ export default function Editor({
       padding: { top: 14, bottom: 24 },
       scrollBeyondLastLine: false,
       mouseWheelZoom: true,
-      wordWrap: 'off',
       rulers: [100],
       overviewRulerBorder: false,
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
@@ -242,6 +246,26 @@ export default function Editor({
     applyMonacoTheme()
   }, [themeId, accent])
 
+  // 设置变化（字号 / Tab 宽度 / 换行 / 小地图 / 连字）即时落到编辑器
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    const model = editor.getModel()
+    editor.updateOptions({
+      fontSize: editorSettings.fontSize,
+      lineHeight: Math.max(16, Math.round(editorSettings.fontSize * 1.7)),
+      tabSize: editorSettings.tabSize,
+      fontLigatures: editorSettings.ligatures,
+      wordWrap: editorSettings.wordWrap ? 'on' : 'off',
+      minimap: {
+        enabled: editorSettings.minimap && (model ? model.getLineCount() > 40 : false),
+        renderCharacters: false,
+        maxColumn: 90,
+        scale: 1
+      }
+    })
+  }, [editorSettings, tab?.path])
+
   // 关闭的标签要把模型一起释放，否则重新打开会读到旧的（可能是脏的）缓冲区
   useEffect(() => {
     const alive = new Set(tabs.map((t) => t.path))
@@ -290,8 +314,15 @@ export default function Editor({
 
     if (editor.getModel() !== model) {
       editor.setModel(model)
-      // 短文件的小地图只是右上一块噪音，40 行以上才值得开
-      editor.updateOptions({ minimap: { enabled: model.getLineCount() > 40 } })
+      // 短文件的小地图只是右上一块噪音，40 行以上才值得开；小地图开关在设置里
+      editor.updateOptions({
+        minimap: {
+          enabled: useSettings.getState().editor.minimap && model.getLineCount() > 40,
+          renderCharacters: false,
+          maxColumn: 90,
+          scale: 1
+        }
+      })
       const view = viewStatesRef.current.get(tab.path)
       if (view) editor.restoreViewState(view)
       else editor.setPosition({ lineNumber: 1, column: 1 })
