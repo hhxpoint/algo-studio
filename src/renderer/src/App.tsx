@@ -815,6 +815,7 @@ export default function App() {
             tab={active}
             restoreCursor={restoreCursor}
             onSave={() => void save()}
+            onRun={() => void runActive()}
             onCursorRestored={consumeRestoreCursor}
             onOpenLocation={(location) => void openLocation(location)}
             onMessage={notify}

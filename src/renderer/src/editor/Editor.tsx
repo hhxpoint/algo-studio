@@ -25,6 +25,7 @@ interface Props {
   tab: Tab | null
   restoreCursor: { path: string; line: number; column: number } | null
   onSave: () => void
+  onRun: () => void
   onCursorRestored: () => void
   onOpenLocation: (location: LspLocation) => void
   onMessage: (message: string) => void
@@ -51,6 +52,7 @@ export default function Editor({
   tab,
   restoreCursor,
   onSave,
+  onRun,
   onCursorRestored,
   onOpenLocation,
   onMessage
@@ -78,8 +80,8 @@ export default function Editor({
   )
 
   // 回调放 ref，避免因 props 变化重建命令
-  const cbRef = useRef({ onSave, onCursorRestored, onOpenLocation, onMessage })
-  cbRef.current = { onSave, onCursorRestored, onOpenLocation, onMessage }
+  const cbRef = useRef({ onSave, onRun, onCursorRestored, onOpenLocation, onMessage })
+  cbRef.current = { onSave, onRun, onCursorRestored, onOpenLocation, onMessage }
 
   useEffect(() => {
     const host = hostRef.current
@@ -177,6 +179,12 @@ export default function Editor({
       cbRef.current.onSave()
       const path = currentPathRef.current
       if (path) syncNowRef.current(path, editor.getValue())
+    })
+
+    // Monaco 默认把 Ctrl+Enter 绑成「下方插入一行」并截停事件，窗口级快捷键收不到，
+    // 焦点在代码里时必须在编辑器这一层接管。
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+      cbRef.current.onRun()
     })
 
     const gotoDefinition = async (): Promise<void> => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fuzzyFilter, fuzzyScore } from './fuzzy'
+import { fuzzyFilter, fuzzyPositions, fuzzyScore } from './fuzzy'
 
 describe('fuzzyScore', () => {
   it('空查询匹配一切', () => {
@@ -42,5 +42,27 @@ describe('fuzzyFilter', () => {
 
   it('无匹配返回空数组', () => {
     expect(fuzzyFilter(files, 'zzz', (f) => f)).toEqual([])
+  })
+})
+
+describe('fuzzyPositions', () => {
+  it('返回命中字符的下标', () => {
+    expect(fuzzyPositions('ts', 'two-sum')).toEqual([0, 4])
+  })
+
+  it('不分大小写，支持中文', () => {
+    expect(fuzzyPositions('RM', 'readme')).toEqual([0, 4])
+    expect(fuzzyPositions('设置', '打开设置')).toEqual([2, 3])
+  })
+
+  it('空查询与不匹配都不高亮', () => {
+    expect(fuzzyPositions('  ', 'main.cpp')).toEqual([])
+    expect(fuzzyPositions('zz', 'main.cpp')).toEqual([])
+  })
+
+  it('与 fuzzyScore 的匹配判断一致', () => {
+    for (const [q, t] of [['sum', 'two-sum'], ['st', 'two-sum'], ['cpp', 'main.cpp']]) {
+      expect(fuzzyPositions(q, t).length > 0).toBe(fuzzyScore(q, t) !== null)
+    }
   })
 })
