@@ -3,7 +3,7 @@
 **本地优先的算法刷题客户端。** 题面直连洛谷 / 力扣，本地编译运行，VSCode 级的编辑手感，写完的代码自动沉到 GitHub。
 
 [![CI](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/hhxpoint/algo-studio/actions/workflows/ci.yml)
-![status](https://img.shields.io/badge/status-v0.4.1-2f6feb)
+![status](https://img.shields.io/badge/status-v0.4.2-2f6feb)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Algo Studio](docs/screenshot-oj.png)
@@ -50,10 +50,9 @@
 
 </details>
 
-> 状态：**v0.4.1「设置与精修」已发布**。统一设置面板（`Ctrl+,`）：外观 / 编辑器 /
-> 语言服务 / 同步 / 更新 / 快捷键一站直达，编辑器字号、Tab 宽度、自动换行、小地图、
-> 连字即改即生效；整体审美收紧为 Claude 式安静质感——实色按钮、发丝线层次、衬线品牌字，
-> 晨光主题重调为暖米纸 + 陶土。v0.4.0 的暖色改版与内置 C++ / Python 调试全部保留。
+> 状态：**v0.4.2 已发布**，以修复为主，建议更新：在代码里按 `Ctrl+Enter` 能运行了，补全列表的文字恢复可见，
+> 力扣题面能打开了，「创建题解文件」不再覆盖已写好的题解。v0.4.1 的统一设置面板（`Ctrl+,`）与
+> v0.4.0 的暖色主题、内置 C++ / Python 调试全部保留。
 
 ## 它要解决什么
 

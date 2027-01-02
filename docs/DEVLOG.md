@@ -497,3 +497,16 @@
   与之后新增的调试、搜索、文件操作有 6 个文件冲突，需要逐个接上校验后单独发布。
 - 摘入后重跑：类型检查 0 error，冒烟 PASSED。全量单测有一次 2 项 C++ 用例失败（编译与 gdb，当时可用内存约 600MB），
   单独重跑两次均 11/11 通过；以 CI 结果为准。
+
+## 2027-01-02 · v0.4.2 发布
+
+- PR #5 合并进 main（`dddb321`），CI 通过后从该提交出包，Windows x64，未签名：
+  - `Algo-Studio-0.4.2-x64.exe` 230,884,330 B，SHA256 `32e95fb8fb594e1d932ade148309d2b2c920f7d19948157998120cc992b0caa5`；
+  - `Algo-Studio-0.4.2-portable.exe` 184,360,734 B，SHA256 `6766bf8d3d035cc3bb20793520834917c0319629c033f50d60aca62ed77cb70d`。
+- 出包踩坑：
+  - `npm run dist` 卡在 Electron 缓存解压之后，CPU 近乎为 0。改为 `-c.electronDist=node_modules/electron/dist`
+    加全新输出目录后正常。
+  - 分步打包（`--dir` 再 `--prepackaged`）会漏掉 `resources/app-update.yml`，装上后将收不到后续更新；
+    还会多带一个 `default_app.asar`。发布前用 7-Zip 列包发现，补齐后重打。**以后每次发版都要核对这个文件在包里。**
+- 打包产物冒烟（win-unpacked，内置工具链）：版本 0.4.2；编辑器内 `Ctrl+Enter` 运行并判 AC；补全文字可见。
+- 没有验证：真机上从 v0.4.1 自动更新到 v0.4.2 的全过程、便携版启动。
