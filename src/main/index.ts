@@ -146,6 +146,7 @@ function runSmokeTest(win: BrowserWindow): void {
   const wc = win.webContents as unknown as NodeJS.EventEmitter & {
     capturePage: () => Promise<{ toPNG: () => Buffer }>
     executeJavaScript: (code: string) => Promise<unknown>
+    sendInputEvent: (event: Electron.KeyboardInputEvent) => void
     insertCSS: (css: string) => Promise<string>
     debugger: { attach: (v: string) => void; detach: () => void; sendCommand: (m: string, p?: unknown) => Promise<unknown> }
   }
@@ -489,6 +490,54 @@ function runSmokeTest(win: BrowserWindow): void {
             `document.querySelector('.lsp-panel .sync-head .ghost-btn')?.click()`
           )
           await sleep(300)
+        }
+
+        // 外壳的全局样式不能漏进 Monaco：补全行内部同样使用 main / body 这类通用类名
+        {
+          const leaked = (await wc.executeJavaScript(`(() => {
+            const host = document.querySelector('.monaco-editor')
+            if (!host) return 'no-editor'
+            const outer = document.createElement('div')
+            outer.className = 'body'
+            const inner = document.createElement('div')
+            inner.className = 'main'
+            outer.appendChild(inner)
+            host.appendChild(outer)
+            const a = getComputedStyle(outer).display
+            const b = getComputedStyle(inner)
+            const result = a + '/' + b.display + '/' + b.borderTopWidth
+            outer.remove()
+            return result
+          })()`)) as string
+          console.log(`[smoke] 编辑器内通用类名样式: ${leaked}`)
+          if (leaked !== 'block/block/0px') rendererError ??= '全局样式泄漏进 Monaco，补全列表会失效'
+        }
+
+        // 焦点在代码里按 Ctrl+Enter 必须运行，且不能往代码里插入空行
+        if (process.env['ALGO_SMOKE_RUN'] === '1') {
+          const before = (await wc.executeJavaScript('window.__algoEditorText ?? ""')) as string
+          await wc.executeJavaScript(
+            `(document.querySelector('.monaco-editor textarea, .monaco-editor .native-edit-context'))?.focus()`
+          )
+          wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return', modifiers: ['control'] })
+          wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return', modifiers: ['control'] })
+          let opened = false
+          for (let i = 0; i < 25 && !opened; i++) {
+            await new Promise((r) => setTimeout(r, 200))
+            opened = (await wc.executeJavaScript(
+              `Boolean(document.querySelector('[data-testid="runpanel"]'))`
+            )) as boolean
+          }
+          const after = (await wc.executeJavaScript('window.__algoEditorText ?? ""')) as string
+          console.log(`[smoke] 编辑器内 Ctrl+Enter: 运行面板=${opened} 代码未变=${before === after}`)
+          if (!opened || before !== after) rendererError ??= '编辑器内 Ctrl+Enter 没有触发运行'
+          for (let i = 0; i < 100; i++) {
+            const busy = (await wc.executeJavaScript(
+              `Boolean(document.querySelector('.run-spinner'))`
+            )) as boolean
+            if (!busy) break
+            await new Promise((r) => setTimeout(r, 200))
+          }
         }
 
         // 中文输入法：用 CDP 注入组合输入并提交，验证 Monaco 的文本提交与光标

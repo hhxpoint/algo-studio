@@ -271,7 +271,7 @@ textarea {
 }
 
 /* ---------- 主体布局：圆角卡片窗格 ---------- */
-.body {
+.app > .body {
   flex: 1;
   display: flex;
   min-height: 0;
@@ -292,7 +292,8 @@ textarea {
   overflow: hidden;
 }
 
-.main {
+/* 必须限定在外壳内：Monaco 补全行内部也叫 .main / .body，裸类名会把补全文字挤没 */
+.app > .body > .main {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -3004,5 +3005,63 @@ body.is-resizing-row * {
 
   .settings-nav-item {
     flex: 0 0 auto;
+  }
+}
+
+/* ---------- 动效补全（v0.4.2） ---------- */
+.palette-row mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+/* 键盘连续移动时选中态要立刻跟上，不拖影 */
+.palette-row.is-active {
+  transition-duration: 0ms;
+}
+
+.palette-overlay {
+  animation: overlay-fade 120ms var(--ease);
+}
+
+.runpanel {
+  animation: panel-rise 180ms var(--ease);
+}
+
+/* 判题结论落定的一下反馈 */
+.run-status.is-ok,
+.run-status.is-warn,
+.run-status.is-bad {
+  animation: verdict-in 220ms var(--ease);
+}
+
+@keyframes overlay-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes panel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes verdict-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+/* 尊重系统的「减少动态效果」：保留状态变化，去掉位移与过渡 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

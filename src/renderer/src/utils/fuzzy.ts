@@ -26,3 +26,16 @@ export function fuzzyFilter<T>(items: T[], query: string, toText: (item: T) => s
     .sort((a, b) => a.score - b.score)
     .map((row) => row.item)
 }
+
+/** 命中字符的下标，走法与 fuzzyScore 完全一致，供界面高亮；不匹配返回空数组。 */
+export function fuzzyPositions(query: string, target: string): number[] {
+  const q = query.trim().toLowerCase()
+  const t = target.toLowerCase()
+  // 个别字符转小写后长度会变，下标对不上时宁可不高亮
+  if (!q || t.length !== target.length) return []
+  const hits: number[] = []
+  for (let i = 0; i < t.length && hits.length < q.length; i++) {
+    if (t[i] === q[hits.length]) hits.push(i)
+  }
+  return hits.length === q.length ? hits : []
+}
